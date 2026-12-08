@@ -22,7 +22,7 @@ A **local automated pipeline** that located identifying information in 120,000 p
   |---:|---:|---:|
   | 87,948 | 31,474 | 2,164 |
 
-  - Excluded: exact duplicates, earlier versions with identical content, and temporary, system or empty files
+  - Excluded: exact duplicates, earlier versions of the same document with near-identical content, and temporary, system or empty files
   - Unprocessed: video, CAD, legacy Visio, XPS, password-protected documents, corrupted files, etc. (with the reason recorded)
 - **Environment:** Windows 11, Python 3.12, Microsoft Office (conversion and rendering), NVIDIA GPU with 12GB (OCR)
 - **Security:** all document processing (OCR, conversion, rendering) was performed only on the local PC. The originals were only read, and no external processing service such as cloud OCR was used.
@@ -37,21 +37,21 @@ An AI coding agent (Claude Code) wrote and operated this code. However, the appr
 | **PC** | Processing and verification of every file, OCR, rendering, comparison against the original, writing result summaries | Entire documents | GPU (OCR), CPU (parallel processing), Microsoft Office |
 | **Human** | Policy decisions (what to remove and what to keep, priorities), checking samples of the results | A randomly selected subset of the results | Brief review time |
 
-No person can review all of the nearly 90,000 results. The system was therefore designed so that **code verifies every file and a human checks random samples**.
+A person cannot review all of the nearly 90,000 results. The system was therefore designed so that **code verifies every file and a human checks random samples**.
 
 This division was chosen for four reasons.
 
-1. **Scale** — Having the AI read 466GB and 120,000 files directly would be infeasible in both cost and time. The code runs on the PC around the clock, and throughput is increased by adding parallel workers.
+1. **Scale** — Having the AI read 466GB and 120,000 files directly would be infeasible in both cost and time. The code runs on the PC around the clock, and more workers are added to process files in parallel.
 2. **Consistency** — The same rules apply identically to every file. When a rule is changed, the [final gate](docs/verification.md#final-gate-final_gatepy) re-applies the new rule to results that are already finished.
 3. **Security** — All document processing takes place on this PC. No cloud OCR or external conversion service is used, and the GPU OCR server is bound to `127.0.0.1` only.
-4. **Verification by code as well** — To check the document "exactly as a person sees it", rather than having the AI look at the page, the page rendered by Office is examined through OCR and logo matching.
+4. **Verification by code as well** — To check the document "exactly as a person sees it", the pipeline examines the page rendered by Office through OCR and logo matching, instead of having the AI look at the page.
 
 Operating practices were also adapted to conserve tokens.
 
 - **The AI does not look at files that pass.** It sees only failure cases and review material (replacement-map summaries and logo candidates). Once the cause of a failure is fixed in code, the final gate catches the same type of issue again across all results.
 - **Status is viewed as a one-screen summary.** [`_status.py`](src/_status.py) and [`_recent.py`](src/_recent.py) are used instead of reading long logs in full.
 - **Reports are also written by code.** For each project, [`make_summary.py`](src/make_summary.py) produces the result summary (counts of originals, outputs, excluded and unprocessed files, with reasons).
-- **As passes accumulate, the AI checks in less often.** Code verification is never reduced.
+- **As passes continue, the AI checks in less often.** Code verification is not reduced.
 
 ## Processing Flow
 
@@ -82,9 +82,9 @@ flowchart LR
 ```
 
 All work repeated for each file is performed by code on the PC. **The AI does not read the documents one by one.** The AI is not involved with files that pass verification; only when a file fails does it see a short excerpt of the flagged portion.
-The code for every stage was written by the AI, and during operation the AI was responsible only for the tasks listed under "AI tasks" below.
+The code for every stage was written by the AI, and during operation the AI was responsible only for the tasks listed under "Tasks done with AI" below.
 
-| Stage | Tasks performed by code | AI tasks |
+| Stage | Tasks performed by code | Tasks done with AI |
 |---|---|---|
 | ① Copy originals | Copies files from the original storage to the working folder (robocopy). The originals are only read; if the storage device disconnects, copying waits and then resumes.<br>[`orchestrate.py`](src/orchestrate.py) | When the storage device stalls, identifies the cause and restarts |
 | ② Selection | Removes exact duplicates with identical content hashes (SHA-1) and earlier versions of the same document (body-text similarity of 0.95 or higher).<br>[`select_files.py`](src/select_files.py) | — (handled by code alone) |
@@ -180,7 +180,7 @@ document-deidentification/
 | [`engine.py`](src/engine.py) | Replacement engine: replaces text using the replacement map and regular expressions. Also finds words split across several runs in Office | ⑤ |
 | [`mapfix.py`](src/mapfix.py) | Rules for adding spellings newly found during verification to the replacement map (same entity, same pseudonym; common words rejected) | ⑥ |
 | **Format-specific processing** | | |
-| [`processors.py`](src/processors.py) | Format-specific processors for Office, PDF and images. Also cleans hidden names, save paths, macros and external links | ⑤ |
+| [`processors.py`](src/processors.py) | Format-specific processors for Office, PDF and images. Also cleans up hidden names, stored file paths, macros and external links | ⑤ |
 | [`convert_office.py`](src/convert_office.py) | Office automation: conversion of legacy formats (doc, xls, ppt, rtf) and PDF rendering for verification | ⑤ ⑥ |
 | [`bigpdf.py`](src/bigpdf.py) | Splits PDFs with many pages into batches, processes them in multiple processes and merges the results | ⑤ |
 | [`heic2jpg.ps1`](src/heic2jpg.ps1) | Converts mobile-phone photos (HEIC) to JPEG | ⑤ |
@@ -198,7 +198,7 @@ document-deidentification/
 | [`verify_existing.py`](src/verify_existing.py) | Sweeps the entire output in one pass for original values from the replacement map | ⑦ |
 | [`augment_and_reprocess.py`](src/augment_and_reprocess.py) | Adds spellings remaining after the exhaustive scan to the replacement map and reprocesses only the affected files | ⑦ |
 | [`account_missing.py`](src/account_missing.py) | Matches originals and outputs 1:1 and classifies originals without an output by reason | ⑦ |
-| [`compare_images.py`](src/compare_images.py) | Counts whether original and output images are identical (no masking) or different (masked) | ⑦ |
+| [`compare_images.py`](src/compare_images.py) | Counts how many output images are identical to the original (no masking) and how many differ (masked) | ⑦ |
 | [`_open_check.py`](src/_open_check.py) | Checks that output files open correctly | ⑦ |
 | [`ocr_verify.py`](src/ocr_verify.py) | Re-runs OCR on output images to check for remaining identifying information | ⑦ |
 | [`state_summary.py`](src/state_summary.py) | Counts project processing records by status and error | ⑦ |
@@ -244,7 +244,7 @@ python orchestrate.py --workers 8
 
 ## Limitations
 
-- **Names that match no rule may be missed.** Examples include two-character names in table cells without context and names that appear only in images. For this reason, a separate scan was therefore run after completion ([lessons-learned.md](docs/lessons-learned.md)).
+- **Names that match no rule may be missed.** Examples include two-character names in table cells without context and names that appear only in images. For this reason, a separate post-completion scan was run ([lessons-learned.md](docs/lessons-learned.md)).
 - The rules for names, addresses and sites are tailored to Korean-language documents.
 - Rendering-based verification depends on Microsoft Office (Windows only).
 - The code was built for a single large-scale job and refined continuously along the way, so it is not polished like a general-purpose library. It is best read as a reference for the techniques.

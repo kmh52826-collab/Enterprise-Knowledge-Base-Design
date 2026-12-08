@@ -6,9 +6,9 @@ All company, person and server names in the examples are fictitious.
 
 | Type | Replacement form | Example |
 |---|---|---|
-| Client, partner and vendor companies | `회사A`, `회사B` … (Company A, Company B; every spelling of the same company = the same label) | 가나다제약㈜ (Ganada Pharmaceutical Co., Ltd.), Ganada Pharm, GND → 회사A |
+| Client companies, partner companies and business counterparties | `회사A`, `회사B` … (Company A, Company B; every spelling of the same company = the same label) | 가나다제약㈜ (Ganada Pharmaceutical Co., Ltd.), Ganada Pharm, GND → 회사A |
 | Sites | `사업장A`, `사업장A 공장` (Site A, Site A plant) | 보람 공장 (Boram plant) → 사업장A 공장 |
-| Person names | `담당자A` … (Person in charge A; Korean, romanized and spaced-out forms all receive the same label) | 홍길동 (a Korean name), Hong Gil-dong, 홍 길 동 → 담당자A |
+| Person names | `담당자A` … (Staff member A; Korean, romanized and spaced-out forms all receive the same label) | 홍길동 (a Korean name), Hong Gil-dong, 홍 길 동 → 담당자A |
 | Server and equipment names | `서버1`, `장비A` (server and equipment labels) | ganadadb01 → 서버1 |
 | Accounts | `사용자1` (user label) | hong.gd → 사용자1 |
 | E-mail, URL, address, phone | `[이메일삭제]` `[URL삭제]` `[주소삭제]` `[전화번호삭제]` (e-mail / URL / address / phone number removed) | |
@@ -26,7 +26,7 @@ All files of a project (including file names) are scanned to collect candidates,
 - **Companies**
   - The list of known companies in the configuration and their aliases (Korean, English, abbreviations, ㈜ (Co., Ltd.) forms) are used.
   - Names carrying the markers `㈜X`, `(주)X`, `주식회사 X` or `X(주)` (all meaning "X Co., Ltd.") are also detected in the documents. Generic words such as 회사 (company), 고객 (customer), 협력사 (partner) and 시스템 (system) are excluded.
-- **Sites**: Known sites and their English spellings (`Ga-on`) are used. Suffixes such as `○○공장` (plant), `○○캠퍼스` (campus) and `IDC` are grouped under the same site.
+- **Sites**: Known sites and their English spellings (`Ga-on`) are used. Names with suffixes such as `○○공장` (plant), `○○캠퍼스` (campus) and `IDC` are grouped under the same site.
 - **Person names (Korean)**
   - Candidates are filtered with a list of surnames, a list of given-name syllables, and stop words (several hundred job titles, department names and common nouns).
   - Context rules are applied:
@@ -59,7 +59,7 @@ The key requirements are to remain fast even when the replacement map grows to t
 
 - **Fast candidate filtering**
   - A dictionary of normalized bigrams is built for each key, so that only keys that can actually occur in a given text are selected and searched with a partial regex.
-  - This is about 70× faster than the earlier approach of searching for about 1,000 keys with a single giant regex. Identical results were confirmed by comparing 70,000 cases.
+  - This is about 70× faster than the earlier approach of searching for over 1,000 keys with a single giant regex. Identical results were confirmed by comparing 70,000 cases.
 - **Boundary rules** (preventing over-replacement)
   - English keys of 4 characters or fewer are replaced only at alphanumeric boundaries (so that `PAN` is not replaced inside `PANEL`).
   - English keys of 5 or more characters that can form part of an English word require an alphabetic boundary. For example, the supplier key `Point` must not be replaced inside `Pointer`. The decision uses the English word list `en_words.txt` (about 23,000 words).
@@ -75,7 +75,7 @@ The key requirements are to remain fast even when the replacement map grows to t
 
 ## 4. Office Documents (processors.py)
 
-Office files are bundles of ZIP and XML. Opening and saving them with a library can alter formatting, so **the XML is edited directly**.
+Office files are ZIP packages of XML files. Opening and saving them with a library can alter formatting, so **the XML is edited directly**.
 
 - **Combined-run replacement**
   - Word stores a single word split across several `<w:r>` elements because of formatting and spell checking.
@@ -113,7 +113,7 @@ Office files are bundles of ZIP and XML. Opening and saving them with a library 
   - When only part of a line must be masked, the position is estimated by weighting character widths as 1 for Hangul and 0.55 for other characters.
 - **Handling OCR misreads**
   - Alphanumeric keys of 3–5 characters are matched after normalizing confusable characters: `0↔O`, `1↔l↔I`, `5↔S`, `2↔Z`.
-  - Typical OCR misread variants of the client name are kept as regexes in the configuration.
+  - Typical OCR misread variants of client names are kept as regexes in the configuration.
   - Korean strings of 4 or more characters are treated as matching when they differ by at most one character (looked up through a prebuilt index).
 - **Logos**
   - Logo templates are matched at 13 scales. Any location where either the intensity correlation (0.80 or above) or the edge correlation (0.70 or above) reaches its threshold is treated as an actual logo position and masked.

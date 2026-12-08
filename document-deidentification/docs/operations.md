@@ -1,4 +1,4 @@
-# Running and Operation
+# Running and Operations
 
 ## Requirements
 
@@ -50,7 +50,7 @@ All are created in `작업기록/<project>/`. They may be created while the pipe
 | File | Effect |
 |---|---|
 | `_approved` | Approves the review stage immediately (otherwise automatic approval after 60 minutes) |
-| `_retry` | Reprocesses only the failed files and the gate of a "needs attention" (`attention`) project |
+| `_retry` | Reprocesses only the failed files and re-runs the gate of a "needs attention" (`attention`) project |
 | `_redo` | Restarts a finished project from scratch (deletes results and the replacement map) |
 | `_map_add.json` | Adds `{original value: pseudonym}`. Workers re-read it for every file, even during processing |
 | `_map_remove.json` | Removes `[key…]` from the replacement map. Takes precedence over additions |

@@ -13,13 +13,13 @@ Values that differ from project to project (client companies, sites, aliases, OC
 | Key | Format | Purpose |
 |---|---|---|
 | `known_org_groups` | `[[canonical_name, [aliases…]], …]` | Client and partner companies. All aliases (Korean, English, abbreviations, ㈜ (Co., Ltd.) forms) receive the same `회사X` (Company X) label |
-| `third_party_orgs` | Same format | Other companies that may appear in documents (vendors, suppliers). Only spellings without spaces are matched, to avoid sentences such as "하나 제약 조건" ("one constraint", in which 하나 제약 could also be read as a company name) |
+| `third_party_orgs` | Same format | Other companies that may appear in documents (business counterparties, suppliers). Only spellings without spaces are matched, to avoid sentences such as "하나 제약 조건" ("one constraint", in which 하나 제약 could also be read as a company name) |
 | `same_group` | `{dummy_key: canonical_name}` | Merges entries that refer to the same company but are listed separately |
 | `known_sites` | `[site…]` | Sites (place names). Labeled `사업장X` (Site X) |
 | `site_aliases` | `{site: [English or spaced forms…]}` | Spelling variants of site names |
 | `confirmed_names` | `[name…]` | Names that the name-detection rules (e.g., rare final syllables) would exclude but that belong to real people |
 | `partner_brands` | `{company: [brand…]}` | If a company key exists, its brand spellings also receive the same label |
-| `customer_substr` | `[string…]` | URLs and host names containing this string are treated as internal addresses |
+| `customer_substr` | `[string…]` | URLs and host names containing any of these strings are treated as internal addresses |
 | `client_prefix_regex` | Regex | English prefix of client company names. Exempt from the English common-word check (accepted as a key even if the client name looks like an English word) |
 | `customer_name_regex` | Regex | Pattern used in verification to catch variants of the client name (e.g., `Ga-nada`) |
 | `group_alias` | `{"regex", "rep"}` | Maps short forms that refer to the whole group to the group's canonical name |

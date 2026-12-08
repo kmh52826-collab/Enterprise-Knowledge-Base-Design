@@ -26,7 +26,7 @@ All work takes place in a single folder designated by the environment variable `
       └─ 결과요약.md          (result summary) the only file kept when finished; working files are cleaned up
 ```
 
-In early operation, the code files were kept in `작업기록\` as well. Consequently, some tools look for folders located next to the code (`_logo_templates`, `en_words.txt`). Copying the contents of this repository's `src\` into `작업기록\` and running from there reproduces the original setup.
+In early operation, the code files were kept in `작업기록\` as well. Consequently, some tools look for a folder and a file located next to the code (`_logo_templates`, `en_words.txt`). Copying the contents of this repository's `src\` into `작업기록\` and running from there reproduces the original setup.
 
 ## Project Stages
 
@@ -48,7 +48,7 @@ stateDiagram-v2
     finished --> queued: _redo (restart from scratch)
 ```
 
-- **2 preparation threads** handle everything from copying the originals to generating the review materials. They prepare a set number of projects (`PREP_AHEAD`) ahead of the processing workers.
+- **Two preparation threads** handle everything from copying the originals to generating the review materials. They prepare a set number of projects (`PREP_AHEAD`) ahead of the processing workers.
 - **N processing workers** (`--workers`) each take one approved project at a time and run `drive.py` as a new process.
 - **The final gate** always runs as a new process (`final_gate.py`), so that rules revised during the work take effect immediately.
 - The pipeline can be stopped at any point and resumes on restart. A project that was being processed reverts to `approved`, and only the remaining files are processed, based on the per-file records (`_state.json`).
