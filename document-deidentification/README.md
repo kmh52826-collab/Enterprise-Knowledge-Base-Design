@@ -2,7 +2,7 @@
 
 A **local automated pipeline** that located identifying information in 120,000 project deliverables (Office, PDF, image and archive files; 466GB) and either replaced it with pseudonyms or masked it.
 
-- **Purpose:** these deliverables are to be used in two projects. They contain each company's confidential information, so they were de-identified.
+- **Purpose:** these deliverables are to be used in an ongoing project. They contain each company's confidential information, so they were de-identified.
 - **Replaced:** client company names, sites, names of persons in charge, server names, IP addresses, email addresses, telephone numbers, postal addresses, accounts, passwords, logos
 - **Retained:** test values, configuration values, dates, document numbers, public product names (SAP, Oracle, etc.)
 - **Acceptance criterion:** the original format and styling are preserved. Verification covers not only the text but also the page as it appears when a person opens the document; only files that pass are kept.
