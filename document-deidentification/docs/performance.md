@@ -31,7 +31,7 @@ When each worker opened its own GPU sessions, the number of workers on a 12GB GP
 
 ## CPU-Side Bottleneck: Logo Matching
 
-Once the GPU issues were fixed, the next bottleneck was the CPU. About 76% of CPU time went to logo matching (some 140 templates × 13 scales × 2 correlation types).
+Once the GPU issues were fixed, the next bottleneck was the CPU. About 76% of CPU time went to logo matching (over 140 templates × 13 scales × 2 correlation types).
 
 - `_disk_cache.py` wraps the logo-matching function in a **sqlite cache shared across processes**. The key consists of the pixel md5, the parameters and the fingerprint of the loaded templates.
 - Because the same header logo recurs in thousands of documents, a match that had taken 1.5 seconds now takes 0.002 seconds. Tests confirmed that the cached results are identical to directly computed ones.

@@ -58,7 +58,7 @@ app_user
 
 ### Overview
 
-Users and groups are managed per organization, and business roles and access permissions are granted to individuals and groups. The structure separately manages roles such as author, reviewer and approver, access permissions for screens and projects, and inventory business permissions. The login method (SSO or platform password) is set per organization, and an electronic signature verifies the signer's identity with a signature-only password separate from the login. If the signature password is forgotten or locked, users can reset it themselves through an email link. Each login leaves an access session, recorded together with its end time and reason. Accounts for automated system processing belong to the SYSTEM organization, and administrators from the developer company belong to the VENDOR organization. Maintenance mode, which blocks write requests before deployment or infrastructure work, keeps a history of its notices, starts, ends and cancellations.
+Users and groups are managed per organization, and business roles and access permissions are granted to individuals and groups. The structure separately manages roles such as author, reviewer and approver, access permissions for screens and projects, and inventory business permissions. The login method (SSO or platform password) is set per organization, and an electronic signature verifies the signer's identity with a signature-only password separate from the login password. If the signature password is forgotten or locked, users can reset it themselves through an email link. Each login leaves an access session record, and its end time and reason are recorded with it. Accounts for automated system processing belong to the SYSTEM organization, and administrators from the developer company belong to the VENDOR organization. Maintenance mode, which blocks write requests before deployment or infrastructure work, keeps a history of its notices, starts, ends and cancellations.
 
 ### Table Roles
 
@@ -86,7 +86,7 @@ Users and groups are managed per organization, and business roles and access per
 - Editing and disposal require both an access permission and a business role. Review and approval require being assigned as the approval assignee or substitute assignee.
 - Access sessions are not deleted; they are ended with an end time and reason. When an account is deactivated or locked or its login method changes, its in-progress sessions are forcibly ended. When the same account logs in again, its previous session is ended.
 - An invited account stays in the invited state until its account setup is completed. The invitation email carries an invitation link instead of a password; an SSO account can be used after entering through the link and completing the SSO login, and a platform-password account after entering through the link and setting its name, department and password. Every account holds the viewer role by default. If all-projects access is set on an account, access to each new project is granted automatically when the project is created.
-- Only 1 maintenance (notice or in maintenance) can be in progress per customer DB. A change reference is required to start a maintenance, and a started maintenance cannot be cancelled.
+- Only one maintenance window (notice or in maintenance) can be in progress per customer DB. A change reference is required to start a maintenance window, and a started maintenance window cannot be cancelled.
 
 [↑ Back to contents](#top)
 
@@ -108,7 +108,7 @@ system_asset (system under validation)
        ├─ project_member (participants)
        ├─ project_party (performing organizations)
        ├─ project_activity ─ validation_activity
-       │    └─ project_activity_assignment (responsibility assignment)
+       │    └─ project_activity_assignment (responsibility assignment per activity)
        └─ project_closure_request (closure request)
 
 validation_activity ─ activity_dependency (activity dependency conditions)
@@ -143,7 +143,7 @@ Manages the current information and revision history of systems under validation
 
 - The system's current information is kept separate from the validation baseline adopted by the project. Even if the system is revised later, the approved original content used by the project is preserved.
 - A project proceeds according to its selected activities and the version of dependency conditions adopted when it was created. Common conditions are created as new versions, and the version adopted by an existing project is not changed.
-- The background, purpose, performing organizations and responsibility assignment of a project are copied into the body when deliverables such as the VP are written. Later changes to the project do not change deliverables already written or approved, and they are separate from approval assignee designation.
+- The background, purpose, performing organizations and responsibility assignment per activity of a project are copied into the body when deliverables such as the VP are written. Later changes to the project do not change deliverables already written or approved, and this assignment is separate from approval assignee designation.
 - Closure requests are managed per round. Even if a request is made again after rejection, the reason and approval history of the earlier request can still be reviewed.
 
 [↑ Back to contents](#top)
@@ -171,7 +171,7 @@ validation_project
 
 ### Overview
 
-Manages the project's validation plan (VP), quality impact assessment (QIA) and vendor audit (VA). A VP consists of sections and body text, and a QIA consists of a common assessment, modules and processes; a vendor audit records the auditor and date, and multiple assessment files are linked via evidence_link.
+Manages the project's validation plan (VP), quality impact assessment (QIA) and vendor audit (VA). A VP consists of sections and body text, and a QIA consists of a common assessment, modules and processes; a vendor audit records the auditor and date, and one or more assessment files can be linked via evidence_link.
 
 ### Table Roles
 
@@ -598,7 +598,7 @@ Review and approval procedures, assignees and processing results used by many bu
 ### Key Points
 
 - Approval route settings are kept separate from actual approval workflows. An approval workflow is created at submission, and review and approval history is recorded according to the route and assignments applied at that time. When the workflow is rejected or cancelled, the target revision is also closed with the same status, and any modification proceeds as a new revision.
-- An electronic signature is linked to the exact target and revision, and the signed original content is preserved with it. Each signing verifies the signer's identity with a signature-only password separate from the login, and changing the body after signing requires a new revision and a new signature.
+- An electronic signature is linked to the exact target and revision, and the signed original content is preserved with it. Each signing verifies the signer's identity with a signature-only password separate from the login password, and changing the body after signing requires a new revision and a new signature.
 - Approval status and assignee actions are checked in the approval workflow records, and actions across all business operations in the audit trail. The audit trail adds new records without modifying existing content, and records made by the system or batch jobs rather than by people are distinguished by the SYSTEM_PROCESS menu.
 
 [↑ Back to contents](#top)
@@ -696,7 +696,7 @@ The library provides reusable items for authoring requirements, risk assessments
 | Table | Role |
 |---|---|
 | `library_item` | Reusable items for authoring requirements, risk assessments and tests |
-| `urs_category` | List of URS major, middle and sub categories, with whether each is in use |
+| `urs_category` | List of URS major, middle and sub categories, with whether each is active |
 | `regulatory_source` | Documents and editions of regulations, guidelines and internal SOPs |
 | `regulatory_clause` | Individual clauses of regulatory documents, with the clause text referenced by the AI and a summary for display |
 | `requirement_regulation` | Links between requirements and regulatory clauses, with the rationale for applying them |
@@ -712,7 +712,7 @@ The library provides reusable items for authoring requirements, risk assessments
 ### Key Points
 
 - Content imported from the library is managed as independent business items of the project. Later library changes are not applied automatically, and when a URS is imported, its classification values and regulatory basis are copied along with it.
-- Category codes are never changed. A category that is no longer used is deactivated and hidden from the selection list, and a change of meaning creates a new category. A category already assigned to a library item is kept even after it is deactivated.
+- Category codes are not changed. A category that is no longer used is deactivated and hidden from the selection list, and a change of meaning creates a new category. A category already assigned to a library item is kept even after it is deactivated.
 - When a regulation is revised, it is registered as a new edition, and the latest edition of the same document is decided by its publication date. The edition, clause and citation information used for approval is preserved, and past links are retained even if a clause is later deactivated.
 - Multiple regulatory clauses can be linked to a single requirement or library item. For the SOP basis of an FRA, the clause corresponding to the internal SOP is linked directly.
 
@@ -778,7 +778,7 @@ The audit-response chatbot records the conversations a user opens in a project, 
 - Generation completion, user selection and business application are separate states. The fact that the AI produced a result does not by itself mean that the result has been applied to business work or approved.
 - New items can be reviewed in a preview before being applied, and are linked to the actual business items after application. Document generation is requested against a document revision, and the result is applied to the body of the corresponding section. Because the VP keeps its original sections separately, VP generation is requested against the VP revision, and the result is applied to the VP sections.
 - AI results are applied only to drafts in progress or to new revisions. They do not overwrite original content after submission, and applied content also goes through the normal review and approval process.
-- The actual detected values are not stored; only the number per type is kept. Checked types are recorded even with 0 detections, and data is sent to the AI only after the detection result is stored. Chatbot questions are masked the same way, once per question.
+- The actual detected values are not stored; only the number per type is kept. Checked types are recorded even with 0 detections, and data is sent to the AI only after the detection result is stored. Chatbot questions are masked the same way for each question.
 - Only one chatbot conversation per user and project can be open, and users see only their own open conversation. If the user loses view permission on the project or AI features are turned off, the conversation is ended at the next request.
 - Each answer records the revision, version and location of the records it is based on. An AI answer without evidence, or one that fails the scope or validity check, is not shown as is and is replaced with a request for more information or a failure message. Messages and citations are only added and never modified.
 

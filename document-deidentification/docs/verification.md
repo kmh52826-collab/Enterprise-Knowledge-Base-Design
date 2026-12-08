@@ -18,7 +18,7 @@ The verifier (`verify_file.py`) therefore inspects files **independently of the 
 | media | OCR + logo matching of each image in the document at its original resolution | Large captures shrunk onto a page |
 | orig | **Comparison against the original**: compares the result text with the "expected text" obtained by applying the replacement map to the original | Over-replacement (common words altered), document damage, missed replacements |
 | meta | Hidden locations such as comment authors, shared-workbook users, custom view names and save paths | Identifying information not visible on screen |
-| type | Checks the result format (e.g., a `.docx` whose body is not in `word/`) | Conversion accidents |
+| type | Checks the result format (e.g., a `.docx` whose body is not in `word/`) | Conversion failures |
 
 There are three exceptions to the visual check.
 - For PDFs and image files, entire pages and images are processed by OCR.
@@ -31,7 +31,7 @@ A comparison against the original that treated legitimate differences as failure
 - A key embedded between tracked-change deleted characters
 - A key that was simply deleted, where the only remaining fragments are other keys
 
-Each of these legitimate differences was turned into a rule. As a result, the comparison now flags only genuine over-replacement.
+Each of these legitimate differences was turned into a rule. As a result, the comparison now catches over-replacement precisely, without flagging these normal differences.
 
 ## Fix Loop (perfile.py)
 
@@ -79,10 +79,10 @@ When a project is finished, all of its results are checked again.
 To find types of information that the pipeline rules did not catch, a separate scan was run over the finished results.
 
 - Names in table cells without context: employee numbers and names in staff lists, person-in-charge columns in WBS documents, and the like
-- Names of vendor persons in charge immediately preceding phone-number placeholders
+- Vendor contact names immediately preceding phone-number placeholders
 - English names in logs and audit trails, account IDs derived from names (`gd.hong`), employee numbers in audit logs
 - Two-character names and names without a surname
 
 The names found were compiled into additional per-project replacement maps. Copies of the results were reprocessed, and only those that passed both the comparison against the original and the rendered-page verification replaced the existing results.
 
-This experience yielded a lesson: **even the verifier cannot catch names it does not know**. When name lists (employee master, vendor master) exist within the deliverables, locating them first and adding them to the replacement map was the most effective measure.
+This experience yielded a lesson: **even the verifier cannot catch names it does not know**. When name lists (employee master, business partner master) exist within the deliverables, locating them first and adding them to the replacement map was the most effective measure.

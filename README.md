@@ -18,10 +18,10 @@ This project builds an **AI-based Validation Management Platform** that complies
 
 The platform is designed to manage the **end-to-end Validation lifecycle** in a single system, from validation planning and pre-assessment through URS, design (FDS/DDS) and design qualification (DQ), functional risk assessment (FRA), qualification testing (IQ/OQ/PQ), deviation management, and the validation summary report (VSR).
 
-External AI engineers develop the AI features with an LLM (OpenAI) and LangGraph, and I am responsible for the data design of the entire platform, including the data that the AI reads and writes. This portfolio focuses on the three areas I am responsible for:
+External AI engineers develop the AI features with an LLM (OpenAI) and LangGraph, and I am responsible for designing the data of the entire platform and the data that the AI reads and writes. This portfolio focuses on the three areas I am responsible for:
 - **Relational Data Modeling for Regulatory Compliance (RDBMS ERD)** `[Completed]`
 - **De-identification Pipeline Preparing Deliverable Documents for the AI Knowledge Base (120,000 files)** `[Completed]`
-- **Data Design of a Hybrid Retrieval Structure and Knowledge Base for AI Audit Support and End-to-End Traceability** `[In Progress]`
+- **Data Design of a Hybrid Retrieval Structure and Knowledge Base for AI-Based Audit Response and End-to-End Traceability** `[In Progress]`
 
 ---
 
@@ -40,7 +40,7 @@ External AI engineers develop the AI features with an LLM (OpenAI) and LangGraph
 
 [![System Overview & Architecture](images/system-overview.png)](images/system-overview.png)
 
-> The diagram above shows the target (To-Be) architecture of the platform. The implementation status of each component follows the Architecture Summary below and the status labels of each section (Completed / In Progress / Planned).  
+> The diagram above shows the target (To-Be) architecture of the platform. The implementation status of each component is indicated in the Architecture Summary below and the status labels of each section (Completed / In Progress / Planned).  
 > Click the image to view it at full resolution.
 
 ## Architecture Summary
@@ -74,21 +74,21 @@ Reflecting the complexity of a highly regulated domain, I personally designed th
 ### 2. AI Knowledge Base Preparation (In Progress)
 I am preparing the knowledge base that the AI will use for retrieval and for generating document drafts. The first step, de-identification of the deliverable documents, has been completed.
 
-- **Document De-identification (Completed):** So that external AI engineers could use the deliverables written by the in-house GMP/CSV team across 119 CSV projects (121,586 Office, PDF, image, and archive files; 466GB), I built a local automated pipeline that replaces identifying information with pseudonyms or masks it. After duplicates and earlier versions were excluded, 87,948 files passed verification and were kept as results.
+- **Document De-identification (Completed):** So that external AI engineers could use the deliverables written by the in-house GMP/CSV team across 119 CSV projects (121,586 Office, PDF, image, and archive files; 466GB), I built a local automated pipeline that replaces identifying information with pseudonyms or masks it. After duplicates and earlier versions were excluded, 87,948 files passed verification and were retained in the output.
   - **Consistent Pseudonymization:** Different spellings of the same entity (Korean, English, abbreviations) are mapped to a single pseudonym, so that relationships within documents, such as "Person A wrote it and Person B reviewed it," remain intact after de-identification.
-  - **Format-Preserving Processing:** The original format and layout were preserved by editing Office XML directly, redacting PDFs, and masking text inside images located by OCR.
-  - **Render-Level Verification:** In addition to text checks, the pages rendered by Office were OCR-checked and compared against the originals. Only files that passed were kept as results; files that never passed were recorded as unprocessed together with the reason.
+  - **Format-Preserving Processing:** The original format and layout were preserved by editing Office XML directly, redacting PDFs, and masking text that OCR found inside images.
+  - **Render-Level Verification:** In addition to text checks, the pages rendered by Office were OCR-checked and compared against the originals. Only files that passed were retained in the output; files that never passed were recorded as unprocessed together with the reason.
   - **On-Premise, AI-Assisted Engineering:** All document processing took place only on the local PC. An AI coding agent wrote the rules and code, operated the pipeline, reviewed the replacement map of each project, and analyzed the causes of verification failures; it did not read the documents one by one. Processing and exhaustive verification of the 120,000 files were carried out by code on local PC resources.
   - Detailed documentation: [De-identification pipeline (design, techniques, verification, limitations)](document-deidentification/)
-- **Vector Indexing (Planned, with AI engineers):** The de-identified documents will be parsed and embedded in chunks and loaded into pgvector. This will enable context retrieval based on meaning (semantic search) rather than simple keyword matching.
+- **Vector Indexing (Planned, with AI engineers):** The de-identified documents will be parsed and embedded in chunks and loaded into pgvector. This will enable context retrieval based on meaning (semantic search) going beyond simple keyword matching.
 
 ---
 
 ### 3. Validity-Aware Hybrid Retrieval for Regulatory Audit (In Progress)
 In a regulatory audit, the evidence presented by the AI must be "documents that are currently valid and approved," not "documents similar to the question." Together with the AI engineers, I am designing a retrieval structure that allows the AI to find the relevant documents and trace their approval history in response to auditors' questions.
 
-- **Problem:** Superseded old versions, unapproved drafts, and replaced risk assessments are semantically very close to a question. If evidence is selected by semantic similarity alone, evidence that cannot be used in an audit rises to the top.
-- **Current Baseline:** The current audit response chatbot works by having the LLM select and call predefined query APIs (URS, FRA, phase-specific documents, etc.). It is accurate for structured questions but limited for unstructured document content and for multi-hop questions ("Through which risk assessments and tests was this requirement approved?").
+- **Problem:** Retired earlier versions, unapproved drafts, and replaced risk assessments are semantically very close to a question. If evidence is selected by semantic similarity alone, evidence that cannot be used in an audit rises to the top.
+- **Current Baseline:** The current audit response chatbot works by having the LLM select and call predefined query APIs (URS, FRA, phase-specific documents, etc.). It is accurate for structured questions but limited when it comes to unstructured document content or multi-hop questions ("Through which risk assessments and tests was this requirement approved?").
 - **Approach (in design):** The design uses the revision-pinned trace links and approval states of the relational schema from Section 1 as constraints in the retrieval stage: candidates are found by semantic search, and invalid evidence is filtered out before it is passed to the AI.
 - **Next Step (planned):** Add an approval-lineage graph model (Graph DB) that can directly follow the path from requirement → risk assessment → test → approval.
 - **Evaluation Plan:** Using real audit-question scenarios, compare the current approach (API calls), semantic search alone, and the approach combined with validity constraints. The metrics are evidence accuracy and the "invalid-evidence citation rate."
