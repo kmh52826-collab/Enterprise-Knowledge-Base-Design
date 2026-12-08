@@ -1,0 +1,36 @@
+# 실제 식별정보가 들어가는 파일 — 절대 커밋하지 않는다
+config/deid_config.json
+config/*.local.json
+config/targets.json
+src/_logo_templates/
+**/_대상목록.json
+**/_repl_map.json
+**/_map_add.json
+**/_map_remove.json
+**/_state*.json
+*.sqlite
+*.sqlite-*
+
+# 작업 폴더·문서·결과물
+workspace/
+1.원본/
+2.작업중/
+3.완료/
+작업기록/
+*.docx
+*.xlsx
+*.pptx
+*.doc
+*.xls
+*.ppt
+*.pdf
+*.zip
+
+# OCR 모델
+*.onnx
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/

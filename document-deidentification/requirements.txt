@@ -1,0 +1,15 @@
+# 실제 작업에 쓴 판본 (Python 3.12, Windows 11)
+numpy>=2.0
+pillow>=10.0
+opencv-python>=4.9
+pymupdf>=1.24.3
+lxml>=5.0
+openpyxl>=3.1
+psutil>=5.9
+rapidocr-onnxruntime==1.4.4
+onnxruntime-gpu>=1.18        # GPU가 없으면 onnxruntime 으로 대체 (매우 느림)
+pywin32>=306 ; sys_platform == "win32"   # Office COM 자동화(변환·렌더링)
+
+# 선택
+# py-spy                     # 멈춘 프로세스 진단
+# pytest                     # tests/

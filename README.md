@@ -2,83 +2,93 @@
 > **AI-Powered Validation Management Platform for Regulated Environments**
 
 **Status:** Active / In Progress (Start: Aug 2026)  
-**Role:** Data Architect (Relational Data Modeling & AI Knowledge Base Data Design)  
-**Current Progress:** Phase 1 - Relational Data Modeling (Completed) / Phase 2 - AI Knowledge Base & Vector/Graph DB (In Progress)
+**Role:** Data Architect (Relational Data Modeling, Document De-identification & AI Knowledge Base Data Design)  
+**Current Progress:** Phase 1 - Relational Data Modeling (Completed) / Phase 2 - AI Knowledge Base & Retrieval Design (In Progress)
 
-> ⚠️ **Notice & Disclaimer:**  
-> - **WIP Project Notice:** This repository contains documentation for a corporate project that is currently under development (Work-in-Progress). The system architecture and detailed module implementations are continuously being updated, and some documents or code sections may still be under construction.  
-> - **Security & Dummy Data Disclaimer:** All example data, figures, identifiers, and source code samples in this repository and its technical documents are **dummy data** that have been processed or substituted for information security and confidentiality. No actual internal trade secrets, security data, or real customer information of the company are included.
+> **Notice & Disclaimer:**  
+> - **WIP Project Notice:** This repository documents a corporate project that is currently under development (Work-in-Progress). The system architecture and detailed module implementations are continuously being updated, and some documents or sections may still be under construction.  
+> - **Security & Dummy Data Disclaimer:** All example data, figures, identifiers, and source code samples in this repository and its technical documents are **dummy data**, processed or substituted for information security and confidentiality. No internal trade secrets, security data, or real customer information of the company are included.  
+> - **Source Code Availability:** The source code of the platform services (Backend and AI) is a company asset and is not published. This repository publishes only the data model documents I designed ([Data Dictionary](docs/data-dictionary.md), [ERD Specifications](docs/erd-specifications.md), [Overall Data Structure](docs/erd-overview.md)) and the code of the [document de-identification pipeline](document-deidentification/) whose development I led. The structure and design of the unpublished parts can be explained on request.
 
 ---
 
-## 📌 Project Executive Summary
+## Project Executive Summary
 
-This project builds an **AI-based Validation Management Platform** that complies with GMP and CSV (Computerized System Validation) regulations in the pharmaceutical and biotech field and digitalizes the entire Validation workflow, which had been fragmented.
+This project builds an **AI-based Validation Management Platform** that complies with GMP and CSV (Computerized System Validation) regulations in the pharmaceutical and biotech domain and digitizes the entire Validation workflow, which had previously been fragmented.
 
-It is designed to manage the **end-to-end Validation lifecycle** on a single platform, from validation planning and pre-assessment through URS, design (FDS/DDS) and design qualification (DQ), risk assessment (FRA), qualification testing (IQ/OQ/PQ), deviation management, and the summary report (VSR).
+The platform is designed to manage the **end-to-end Validation lifecycle** in a single system, from validation planning and pre-assessment through URS, design (FDS/DDS) and design qualification (DQ), functional risk assessment (FRA), qualification testing (IQ/OQ/PQ), deviation management, and the validation summary report (VSR).
 
-External AI engineers develop the AI features with a vector DB and LLMs, and I am responsible for designing the entire platform and the data that the AI reads and writes. This portfolio focuses on the two areas I am responsible for:
+External AI engineers develop the AI features with an LLM (OpenAI) and LangGraph, and I am responsible for the data design of the entire platform, including the data that the AI reads and writes. This portfolio focuses on the three areas I am responsible for:
 - **Relational Data Modeling for Regulatory Compliance (RDBMS ERD)** `[Completed]`
-- **Data Design and Preparation of a Hybrid Knowledge Base (Vector DB & Graph DB) for AI Audit Support and End-to-End Traceability** `[In Progress]`
+- **De-identification Pipeline Preparing Deliverable Documents for the AI Knowledge Base (120,000 files)** `[Completed]`
+- **Data Design of a Hybrid Retrieval Structure and Knowledge Base for AI Audit Support and End-to-End Traceability** `[In Progress]`
 
 ---
 
-## 🛠 Tech Stack
+## Tech Stack
 
 | Category | Technologies |
 | :--- | :--- |
 | **Relational Database** | Amazon RDS (PostgreSQL) |
-| **AI & Knowledge Databases** | pgvector, Graph DB (Neo4j) |
-| **Object Storage & AI Pipeline** | Amazon S3, Amazon Bedrock API |
-| **Languages** | Python, SQL |
+| **Backend** | Java, Spring Boot |
+| **AI Service** | Python, FastAPI, LangGraph, OpenAI API |
+| **Object Storage** | Amazon S3 |
+| **Document Processing** | Python, PyMuPDF, lxml, OpenCV, RapidOCR (ONNX Runtime GPU), Office COM |
+| **Languages** | Java, Python, SQL |
 
 ---
 
-## 🏗️ System Overview & Architecture
+[![System Overview & Architecture](images/system-overview.png)](images/system-overview.png)
 
-[![System Overview & Context](https://github.com/user-attachments/assets/26fe8971-9772-43d5-a1f0-de782b84f96c)](https://github.com/user-attachments/assets/26fe8971-9772-43d5-a1f0-de782b84f96c)
+> The diagram above shows the target (To-Be) architecture of the platform. The implementation status of each component follows the Architecture Summary below and the status labels of each section (Completed / In Progress / Planned).  
+> Click the image to view it at full resolution.
 
-> 💡 **Tip:** Click the image above to view the full diagram at its original resolution, larger and sharper.
-
-### 🎯 Architecture Summary
-- **Validation Lifecycle** : End-to-End support for the entire process in a regulated environment (CSV), from validation planning through URS, design, DQ, FRA, IQ/OQ/PQ, deviation management, and VSR
-- **Core AI Audit & Traceability** : Designed so that, for in-depth inquiries from regulatory auditors (Auditor), the AI searches for and provides relevant documents through the hybrid knowledge base and can trace End-to-End Lineage and approval history
-- **Compliance & Governance** : Audit Trail and history management based on database constraints and server-side validation, compliant with 21 CFR Part 11 and ALCOA++ principles
-- **Hybrid Knowledge Architecture** : 
+## Architecture Summary
+- **Validation Lifecycle** : End-to-end support for the entire process in a regulated (CSV) environment, from validation planning through URS, design, DQ, FRA, IQ/OQ/PQ, deviation management, and VSR
+- **Core AI Audit & Traceability** : An audit response chatbot in which the AI queries platform data (requirements, risk assessments, tests, approval history) and presents the relevant evidence in response to questions from regulatory auditors, together with AI-generated drafts of deliverables and items
+- **Compliance & Governance** : Audit Trail and history management built on database constraints and server-side validation, in line with 21 CFR Part 11 and ALCOA++ principles
+- **Data Architecture** : 
   - **RDBMS (PostgreSQL)** : Management of Core Data, Audit Trail, and Source of Truth
-  - **Vector DB (pgvector)** : Semantic Search and AI Context Retrieval
-  - **Graph DB (Neo4j)** : End-to-End Lineage and Impact/Dependency Analysis
   - **Object Storage (S3)** : Document Repository & Evidence Storage
+  - **Vector DB · Graph DB (Planned)** : Semantic Search, End-to-End Lineage, and Impact/Dependency Analysis
 
 ---
 
-## 🚀 Key Technical Contributions & Engineering Design
+## Key Technical Contributions & Engineering Design
 
 ### 1. End-to-End Relational Data Modeling & ERD Design (Completed)
-Reflecting the complexity of a Highly Regulated Domain, I personally designed the entire PostgreSQL schema of 80 tables across 14 business areas, from conceptual modeling to logical/physical ERD design. Each time the requirements changed, I reported the design to the project members and the PM, incorporated their feedback, and revised it several times.
+Reflecting the complexity of a highly regulated domain, I personally designed the PostgreSQL schema of 86 tables across 14 business areas, from conceptual modeling to logical and physical ERD design. Each time the requirements changed, I reported the design to the project members and the PM, incorporated their feedback, and revised it several times.
 
-- **Regulatory Compliance Schema Design:** Designed to enforce 21 CFR Part 11 (electronic signatures and audit trails) and ALCOA++ principles through both database constraints (PK/FK/CHECK/UNIQUE) and server-side validation rules. An electronic signature preserves the signed original content together with the target revision, and audit trail records are never modified; only new records are added.
-- **Revision-Pinned Traceability:** Designed so that the trace links between requirements (URS), design, risk assessment (FRA), and test items (IQ/OQ/PQ) point to the exact revision at the time of linking. Past approval evidence does not change even when a new revision is created, and each requirement is linked to the regulatory clause it is based on, together with that clause's edition.
+- **Regulatory Compliance Schema Design:** Designed to enforce 21 CFR Part 11 (electronic signatures and audit trails) and ALCOA++ principles through both database constraints (PK, FK, CHECK, UNIQUE) and server-side validation rules. An electronic signature preserves the signed content together with the target revision, and audit trail records are never modified; only new records are appended.
+- **Revision-Pinned Traceability:** Designed so that trace links between requirements (URS), design, risk assessment (FRA), and test items (IQ/OQ/PQ) point to the exact revision at the time of linking. Past approval evidence does not change when a new revision is created, and each requirement is linked to the regulatory clause it is based on, together with that clause's edition.
 - **AI Output Provenance:** Drafts generated by AI do not immediately become official deliverables. Generation, user selection, and application to business records are managed as separate states, and the origin of each item, whether written directly or taken from an AI draft, is recorded.
-- **Design Trade-off:** Polymorphic references were used to link revisions of many kinds of deliverables to each other. As a result, referential integrity must be validated in the application layer rather than by database FKs. To compensate, I defined rules that check the target table, PK, and revision on the server at every save, submission, and approval.
+- **Design Trade-off:** Polymorphic references were used to link revisions of many kinds of deliverables to each other. As a result, referential integrity must be validated in the application layer rather than by database foreign keys. To compensate, I defined rules under which the server checks the target table, primary key, and revision at every save, submission, and approval.
 
-#### 🔗 Data Model Documents
-- [Data Dictionary](docs/data-dictionary.md) — columns, constraints, and business rules of the 80 tables
-- [ERD Specifications](docs/erd-specifications.md) — table relationships for each of the 14 business areas
+#### Data Model Documents
+- [Data Dictionary](docs/data-dictionary.md) — columns, constraints, and business rules of the 86 tables
+- [ERD Specifications](docs/erd-specifications.md) — table relationships in each of the 14 business areas
 - [Overall Data Structure](docs/erd-overview.md) — overall structure across areas
 
 ---
 
 ### 2. AI Knowledge Base Preparation (In Progress)
-I am preparing the knowledge base that the AI will use to search and to generate document drafts.
+I am preparing the knowledge base that the AI will use for retrieval and for generating document drafts. The first step, de-identification of the deliverable documents, has been completed.
 
-- **Document De-identification:** I am building processing logic that de-identifies, in bulk, the deliverable documents the in-house GMP/CSV team wrote across about 160 Validation projects, so that external AI engineers can use them.
-- **Vector Indexing (with AI engineers):** Together with the AI engineers, I am parsing and embedding the de-identified documents in chunks and loading them into pgvector. This enables context retrieval based on meaning (Semantic), beyond simple keyword search.
+- **Document De-identification (Completed):** So that external AI engineers could use the deliverables written by the in-house GMP/CSV team across 119 CSV projects (121,586 Office, PDF, image, and archive files; 466GB), I built a local automated pipeline that replaces identifying information with pseudonyms or masks it. After duplicates and earlier versions were excluded, 87,948 files passed verification and were kept as results.
+  - **Consistent Pseudonymization:** Different spellings of the same entity (Korean, English, abbreviations) are mapped to a single pseudonym, so that relationships within documents, such as "Person A wrote it and Person B reviewed it," remain intact after de-identification.
+  - **Format-Preserving Processing:** The original format and layout were preserved by editing Office XML directly, redacting PDFs, and masking text inside images located by OCR.
+  - **Render-Level Verification:** In addition to text checks, the pages rendered by Office were OCR-checked and compared against the originals. Only files that passed were kept as results; files that never passed were recorded as unprocessed together with the reason.
+  - **On-Premise, AI-Assisted Engineering:** All document processing took place only on the local PC. An AI coding agent wrote the rules and code, operated the pipeline, reviewed the replacement map of each project, and analyzed the causes of verification failures; it did not read the documents one by one. Processing and exhaustive verification of the 120,000 files were carried out by code on local PC resources.
+  - Detailed documentation: [De-identification pipeline (design, techniques, verification, limitations)](document-deidentification/)
+- **Vector Indexing (Planned, with AI engineers):** The de-identified documents will be parsed and embedded in chunks and loaded into pgvector. This will enable context retrieval based on meaning (semantic search) rather than simple keyword matching.
 
 ---
 
-### 3. Hybrid Retrieval for Audit Search & Traceability (In Progress)
-Together with the AI engineers, I am designing a hybrid retrieval structure connected to the relational source data so that, when an in-depth inquiry comes from a regulatory reviewer (Auditor), **the AI can find the relevant documents and trace the approval history**.
+### 3. Validity-Aware Hybrid Retrieval for Regulatory Audit (In Progress)
+In a regulatory audit, the evidence presented by the AI must be "documents that are currently valid and approved," not "documents similar to the question." Together with the AI engineers, I am designing a retrieval structure that allows the AI to find the relevant documents and trace their approval history in response to auditors' questions.
 
-- **Graph DB Modeling (Knowledge Graph & Ontology):** To overcome the limits of simple similarity search between documents, I am conceiving an approval-lineage graph model (Ontology) that can answer **"Through which risk assessment (FRA) was a specific requirement (URS) finally approved?"**
-- **Validity-Aware Retrieval:** Disposed old versions or unapproved drafts can be very similar to a question, but they cannot be used as audit evidence. I am designing an approach that combines semantic search results with the revision and approval information in the relational schema so that only currently valid evidence is provided to the AI.
+- **Problem:** Superseded old versions, unapproved drafts, and replaced risk assessments are semantically very close to a question. If evidence is selected by semantic similarity alone, evidence that cannot be used in an audit rises to the top.
+- **Current Baseline:** The current audit response chatbot works by having the LLM select and call predefined query APIs (URS, FRA, phase-specific documents, etc.). It is accurate for structured questions but limited for unstructured document content and for multi-hop questions ("Through which risk assessments and tests was this requirement approved?").
+- **Approach (in design):** The design uses the revision-pinned trace links and approval states of the relational schema from Section 1 as constraints in the retrieval stage: candidates are found by semantic search, and invalid evidence is filtered out before it is passed to the AI.
+- **Next Step (planned):** Add an approval-lineage graph model (Graph DB) that can directly follow the path from requirement → risk assessment → test → approval.
+- **Evaluation Plan:** Using real audit-question scenarios, compare the current approach (API calls), semantic search alone, and the approach combined with validity constraints. The metrics are evidence accuracy and the "invalid-evidence citation rate."
