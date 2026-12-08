@@ -1,0 +1,45 @@
+{
+  "_comment": "가상의 예시 값입니다. 실제 값은 같은 형식으로 config/deid_config.json 에 두세요(.gitignore 대상). 각 항목 설명은 docs/configuration.md",
+
+  "known_org_groups": [
+    ["가나다제약", ["가나다제약㈜", "가나다제약(주)", "Ganada Pharm", "GANADA Pharmaceutical", "GND"]],
+    ["가나다홀딩스", ["가나다 홀딩스", "Ganada Holdings"]],
+    ["라마바정보", ["라마바 정보", "Ramaba Info", "RMB"]],
+    ["사아자시스템", ["사아자 시스템", "Saaja Systems"]]
+  ],
+  "third_party_orgs": [
+    ["차카타약품", []],
+    ["파하바이오", ["Paha Bio"]]
+  ],
+  "same_group": {},
+
+  "known_sites": ["가온", "누리"],
+  "site_aliases": {
+    "가온": ["Ga-on"],
+    "누리": ["Nu-ri"],
+    "보람공장": ["보람 공장", "보람캠퍼스", "Bo-ram", "보람"]
+  },
+
+  "confirmed_names": [],
+  "partner_brands": {"사아자시스템": ["Saaja Systems", "SAAJA"]},
+  "customer_substr": ["ganada", "ramaba"],
+
+  "client_prefix_regex": "ganada|ramaba|gaon|nuri",
+  "customer_name_regex": "(?<![a-z])ganada(?![a-z])",
+  "group_alias": {"regex": "(?i)ganada", "rep": "가나다그룹"},
+
+  "short_key_negative_tail": {"누리": "(?!다|고|는|며)"},
+  "short_key_followers": ["제약", "홀딩스"],
+  "short_key_patterns": {
+    "보람": "(?<![가-힣])보람(?!\\s?(?:있|차|을|를|이|된|되|찬|으로))"
+  },
+
+  "ocr_misread_regex": "가[나니]다\\s?제[약악]|가나[다타]홀딩스",
+  "id_substrings": ["ganada", "ramaba"],
+  "fuzzy_exact_only": ["saaja"],
+  "extra_id_terms": [],
+  "logo_terms": ["가나다", "GANADA", "Ganada"],
+  "kr_fuzzy_benign": [],
+  "vis_benign_words": ["정기점검"],
+  "id_substr_benign": []
+}

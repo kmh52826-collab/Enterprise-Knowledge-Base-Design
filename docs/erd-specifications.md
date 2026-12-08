@@ -2,7 +2,7 @@
 
 # ERD Specifications
 
-This document describes the 80 tables of the Validation Management Platform, divided into 14 business areas. For each area, you can see the information it manages and how its main tables are connected.
+This document describes the 86 tables of the Validation Management Platform, divided into 14 business areas. For each area, you can see the information it manages and how its main tables are connected.
 
 To see the connections between business areas at a glance, refer to the **[Overall Data Structure](./erd-overview.md)**.
 
@@ -26,7 +26,7 @@ The relationship structures are simplified diagrams showing the main connections
 11. [Approval Workflow, E-signature & Audit Trail](#erd-11)
 12. [Deliverables, Document Revisions & Files](#erd-12)
 13. [Library & Regulatory Basis](#erd-13)
-14. [AI Generation & Application](#erd-14)
+14. [AI Generation, Application & Audit-Response Chatbot](#erd-14)
 
 ---
 
@@ -34,7 +34,7 @@ The relationship structures are simplified diagrams showing the main connections
 
 ## 1. Organization, Users & Permissions
 
-**Tables: 12**
+**Tables: 14**
 
 ### Relationship Structure
 
@@ -42,7 +42,8 @@ The relationship structures are simplified diagrams showing the main connections
 organization
   ├─ app_user ─ user_role ─ role
   │    ├─ user_signature_credential (electronic signature password)
-  │    └─ login_session (login session)
+  │    ├─ login_session (login session)
+  │    └─ email_link_token (email link token)
   └─ user_group
        ├─ user_group_member ─ app_user
        └─ group_role ─ role
@@ -50,11 +51,14 @@ organization
 app_user / user_group
   ├─ access_permission_grant (screen/project access permissions)
   └─ inventory_role_grant (inventory business permissions)
+
+app_user
+  └─ maintenance_window (maintenance mode history)
 ```
 
 ### Overview
 
-Users and groups are managed per organization, and business roles and access permissions are granted to individuals and groups. The structure separately manages roles such as author, reviewer and approver, access permissions for screens and projects, and inventory business permissions. The login method (SSO or platform password) is set per organization, and an electronic signature verifies the signer's identity with a signature-only password separate from the login. Each login leaves an access session, recorded together with its end time and reason. Accounts for automated system processing belong to the SYSTEM organization, and administrators from the developer company belong to the VENDOR organization.
+Users and groups are managed per organization, and business roles and access permissions are granted to individuals and groups. The structure separately manages roles such as author, reviewer and approver, access permissions for screens and projects, and inventory business permissions. The login method (SSO or platform password) is set per organization, and an electronic signature verifies the signer's identity with a signature-only password separate from the login. If the signature password is forgotten or locked, users can reset it themselves through an email link. Each login leaves an access session, recorded together with its end time and reason. Accounts for automated system processing belong to the SYSTEM organization, and administrators from the developer company belong to the VENDOR organization. Maintenance mode, which blocks write requests before deployment or infrastructure work, keeps a history of its notices, starts, ends and cancellations.
 
 ### Table Roles
 
@@ -71,6 +75,8 @@ Users and groups are managed per organization, and business roles and access per
 | `inventory_role_grant` | Inventory authoring, review, approval and disposal permissions for individuals and groups |
 | `user_signature_credential` | Signature-only password used for electronic signature re-authentication, with lock and expiry status |
 | `login_session` | Access session per login, with its end time and reason |
+| `email_link_token` | Link (token hash) of account invitation and self-service signature password reset emails, with its expiry and usage status |
+| `maintenance_window` | Notices, starts, ends and cancellations of maintenance mode, which blocks write requests |
 | `validation_project` | Basic information of validation projects and their progress and closure status |
 
 ### Key Points
@@ -79,7 +85,8 @@ Users and groups are managed per organization, and business roles and access per
 - Permissions granted directly to a user and permissions received from the user's groups are applied together. Group permissions are determined based on active groups and members.
 - Editing and disposal require both an access permission and a business role. Review and approval require being assigned as the approval assignee or substitute assignee.
 - Access sessions are not deleted; they are ended with an end time and reason. When an account is deactivated or locked or its login method changes, its in-progress sessions are forcibly ended. When the same account logs in again, its previous session is ended.
-- An invited account stays in the invited state until its first login. An SSO account can be used after its first SSO login, and a platform-password account after entering its name and department and changing its temporary password. Every account holds the viewer role by default.
+- An invited account stays in the invited state until its account setup is completed. The invitation email carries an invitation link instead of a password; an SSO account can be used after entering through the link and completing the SSO login, and a platform-password account after entering through the link and setting its name, department and password. Every account holds the viewer role by default. If all-projects access is set on an account, access to each new project is granted automatically when the project is created.
+- Only 1 maintenance (notice or in maintenance) can be in progress per customer DB. A change reference is required to start a maintenance, and a started maintenance cannot be cancelled.
 
 [↑ Back to contents](#top)
 
@@ -147,7 +154,7 @@ Manages the current information and revision history of systems under validation
 
 ## 3. Validation Planning & Pre-assessment
 
-**Tables: 10**
+**Tables: 11**
 
 ### Relationship Structure
 
@@ -159,11 +166,12 @@ validation_project
   │    └─ qia_module_item (module)
   │         └─ qia_process (process)
   └─ vendor_audit (vendor audit)
+       └─ evidence_link (attachment link) ─ file_asset
 ```
 
 ### Overview
 
-Manages the project's validation plan (VP), quality impact assessment (QIA) and vendor audit (VA). A VP consists of sections and body text, and a QIA consists of a common assessment, modules and processes; a vendor audit records the auditor, date and assessment file.
+Manages the project's validation plan (VP), quality impact assessment (QIA) and vendor audit (VA). A VP consists of sections and body text, and a QIA consists of a common assessment, modules and processes; a vendor audit records the auditor and date, and multiple assessment files are linked via evidence_link.
 
 ### Table Roles
 
@@ -174,7 +182,8 @@ Manages the project's validation plan (VP), quality impact assessment (QIA) and 
 | `qia_assessment` | Project-wide Part 11 assessment and judgment criteria |
 | `qia_module_item` | Quality impact assessment per module, with revision and approval status |
 | `qia_process` | GxP assessment answers and judgment criteria for each process in a module |
-| `vendor_audit` | Vendor audit revisions, auditor, date and assessment file |
+| `vendor_audit` | Vendor audit revisions, auditor and date |
+| `evidence_link` | Links between business records and evidence files |
 | `validation_project` | Basic information of validation projects and their progress and closure status |
 | `app_user` | User accounts, their organization, account status and permission level |
 | `workflow_instance` | Approval workflow instance for a specific business item |
@@ -212,13 +221,13 @@ fra_item ─ requirement
 
 ### Overview
 
-The URS manages the requirements to be validated, and the FDS and DDS manage the functional design and detailed design documents. DQ assesses the suitability of requirements and designs, and FRA records the risks and the rationale for their mitigation for each requirement. Regulatory clauses and the library are linked as the basis for authoring and assessment. URS entries are classified by major category, middle category and target, and all three values are required at submission.
+The URS manages the requirements to be validated, and the FDS and DDS manage the functional design and detailed design documents. DQ assesses the suitability of requirements and designs, and FRA records the risks and the rationale for their mitigation for each requirement. Regulatory clauses and the library are linked as the basis for authoring and assessment. URS entries are classified by major, middle and sub category names, which can be selected from the list (urs_category) or entered directly. All three values are required on save, and the sub category name is used as the item name instead of a separate function name.
 
 ### Table Roles
 
 | Table | Role |
 |---|---|
-| `requirement` | Requirement content and acceptance criteria, with revision and approval status |
+| `requirement` | Requirement classification and content, with revision and approval status |
 | `fds_spec` | Functional design document file, with revision and approval status |
 | `dds_spec` | Detailed design document file, with revision and approval status |
 | `dq_assessment` | Design qualification assessment information for a project |
@@ -230,7 +239,7 @@ The URS manages the requirements to be validated, and the FDS and DDS manage the
 | `workflow_instance` | Approval workflow instance for a specific business item |
 | `library_item` | Reusable items for authoring requirements, risk assessments and tests |
 | `file_asset` | Information identifying a file's storage location and original |
-| `regulatory_clause` | Individual clauses of regulatory documents and their location in the original text |
+| `regulatory_clause` | Individual clauses of regulatory documents, with the clause text referenced by the AI and a summary for display |
 | `requirement_regulation` | Links between requirements and regulatory clauses, with the rationale for applying them |
 | `regulatory_source` | Documents and editions of regulations, guidelines and internal SOPs |
 
@@ -312,7 +321,7 @@ validation_project
 
 ### Overview
 
-OQ manages the content, expected results and acceptance criteria of operational qualification tests, together with the actual execution results. Using the same structure as IQ, it separates assessments, test items, detailed steps and execution records, but manages OQ data and approval status separately.
+OQ manages the content and acceptance criteria of operational qualification tests, together with the actual execution results. Using the same structure as IQ, it separates assessments, test items, detailed steps and execution records, but manages OQ data and approval status separately.
 
 ### Table Roles
 
@@ -435,6 +444,7 @@ Deviations arising from test failures are registered and managed from action app
 - The initial failure record is preserved, and each action is linked to its approval basis and re-execution result. A test can have only one open deviation at a time; if the re-execution fails again, the next action round is added instead of a new deviation.
 - When the same action is modified after rejection, it is managed as a new revision of that round. Approvals and signatures are linked to the original action content at that time.
 - Two paths are distinguished: approving a completion report after a successful re-execution, and closing with a recorded reason and without re-execution after the action is approved. The final signature appropriate to each closure path is preserved, and completion reports and closure reports that are modified after rejection are also kept as new revisions.
+- While a test has an open deviation, its result approval is not submitted. After all deviations are closed, only the last result is submitted for approval and approved.
 
 [↑ Back to contents](#top)
 
@@ -469,7 +479,7 @@ Trace relationships and test results → RTM dashboard
 | `traceability_link` | Trace relationships among requirements, designs, assessments and tests |
 | `validation_project` | Basic information of validation projects and their progress and closure status |
 | `app_user` | User accounts, their organization, account status and permission level |
-| `requirement` | Requirement content and acceptance criteria, with revision and approval status |
+| `requirement` | Requirement classification and content, with revision and approval status |
 | `fds_spec` | Functional design document file, with revision and approval status |
 | `dds_spec` | Detailed design document file, with revision and approval status |
 | `dq_item` | Suitability judgments and review notes for requirements and design documents |
@@ -524,7 +534,7 @@ The project's planning, assessment and test results are gathered to compose the 
 | `electronic_signature` | Signer, signature target and the original content at the time of signing |
 | `vp_plan` | Revisions and approval status of the validation plan |
 | `qia_module_item` | Quality impact assessment per module, with revision and approval status |
-| `vendor_audit` | Vendor audit revisions, auditor, date and assessment file |
+| `vendor_audit` | Vendor audit revisions, auditor and date |
 | `iq_execution` | Judgment, result corrections and approval records for each IQ execution attempt |
 | `oq_execution` | Judgment, result corrections and approval records for each OQ execution attempt |
 | `pq_execution` | Judgment, result corrections and approval records for each PQ execution attempt |
@@ -578,7 +588,7 @@ Review and approval procedures, assignees and processing results used by many bu
 | `app_user` | User accounts, their organization, account status and permission level |
 | `validation_project` | Basic information of validation projects and their progress and closure status |
 | `project_activity` | Activities selected for a project and their progress status |
-| `requirement` | Requirement content and acceptance criteria, with revision and approval status |
+| `requirement` | Requirement classification and content, with revision and approval status |
 | `deliverable_revision` | Content, basis and approval status of each document revision |
 | `deviation_action_round` | Action details, approval history and re-execution links for each round |
 | `deviation_completion_revision` | Original-content revisions and approval of completion reports and closure-without-re-execution reports |
@@ -599,7 +609,7 @@ Review and approval procedures, assignees and processing results used by many bu
 
 ## 12. Deliverables, Document Revisions & Files
 
-**Tables: 16**
+**Tables: 17**
 
 ### Relationship Structure
 
@@ -609,6 +619,7 @@ deliverable_document (deliverable)
        ├─ deliverable_section (section/body)
        └─ report_generation (PDF generation)
             └─ file_asset (output file)
+vp_plan (validation plan) ─ report_generation (VP PDF generation)
 
 User upload → file_scan_job (scan) → file_asset (registered after passing the scan)
      └─ file_link_request (link request) → automatically linked to evidence / design file / VA attachment when the scan passes
@@ -629,6 +640,7 @@ For a user upload, the scan attempts and results of the quarantined original are
 | `deliverable_revision` | Content, basis and approval status of each document revision |
 | `deliverable_section` | Sections and body text included in a document revision |
 | `report_generation` | PDF generation requests, progress status and output file |
+| `vp_plan` | Revisions and approval status of the validation plan |
 | `file_scan_job` | Quarantined original of a user upload, scan attempts and results, and link to the registered file |
 | `file_asset` | Origin, storage location and original-identification information of files used in business operations |
 | `evidence_link` | Links between business records and evidence files |
@@ -658,7 +670,7 @@ For a user upload, the scan attempts and results of the quarantined original are
 
 ## 13. Library & Regulatory Basis
 
-**Tables: 12**
+**Tables: 13**
 
 ### Relationship Structure
 
@@ -670,24 +682,28 @@ regulatory_source (regulatory document edition)
 
 library_item
   └─ used for authoring URS/FRA/IQ/OQ/PQ
+
+urs_category (URS category: major ─ middle ─ sub)
+  └─ sub category ─ library_item (URS)
 ```
 
 ### Overview
 
-The library provides reusable items for authoring requirements, risk assessments and tests. The regulatory basis is managed as document editions and individual clauses, and the necessary clauses are linked to requirements and library items.
+The library provides reusable items for authoring requirements, risk assessments and tests. The regulatory basis is managed as document editions and individual clauses, and the necessary clauses are linked to requirements and library items. URS categories are managed as a three-level list of major, middle and sub categories; library URS items point to one sub category, and URS entries receive copies of the category names.
 
 ### Table Roles
 
 | Table | Role |
 |---|---|
 | `library_item` | Reusable items for authoring requirements, risk assessments and tests |
+| `urs_category` | List of URS major, middle and sub categories, with whether each is in use |
 | `regulatory_source` | Documents and editions of regulations, guidelines and internal SOPs |
-| `regulatory_clause` | Individual clauses of regulatory documents and their location in the original text |
+| `regulatory_clause` | Individual clauses of regulatory documents, with the clause text referenced by the AI and a summary for display |
 | `requirement_regulation` | Links between requirements and regulatory clauses, with the rationale for applying them |
 | `library_item_regulation` | Links between library items and regulatory clauses, with the rationale for applying them |
 | `file_asset` | Information identifying a file's storage location and original |
 | `app_user` | User accounts, their organization, account status and permission level |
-| `requirement` | Requirement content and acceptance criteria, with revision and approval status |
+| `requirement` | Requirement classification and content, with revision and approval status |
 | `fra_item` | Risk scenarios, assessment results and SOP basis for each requirement |
 | `iq_item` | Installation qualification test content and criteria, with protocol revisions |
 | `oq_item` | Operational qualification test content and criteria, with protocol revisions |
@@ -696,7 +712,8 @@ The library provides reusable items for authoring requirements, risk assessments
 ### Key Points
 
 - Content imported from the library is managed as independent business items of the project. Later library changes are not applied automatically, and when a URS is imported, its classification values and regulatory basis are copied along with it.
-- When a regulation is revised, it is registered as a new edition. The edition, clause and citation information used for approval is preserved, and past links are retained even if a clause is later deactivated.
+- Category codes are never changed. A category that is no longer used is deactivated and hidden from the selection list, and a change of meaning creates a new category. A category already assigned to a library item is kept even after it is deactivated.
+- When a regulation is revised, it is registered as a new edition, and the latest edition of the same document is decided by its publication date. The edition, clause and citation information used for approval is preserved, and past links are retained even if a clause is later deactivated.
 - Multiple regulatory clauses can be linked to a single requirement or library item. For the SOP basis of an FRA, the clause corresponding to the internal SOP is linked directly.
 
 [↑ Back to contents](#top)
@@ -705,9 +722,9 @@ The library provides reusable items for authoring requirements, risk assessments
 
 <a id="erd-14"></a>
 
-## 14. AI Generation & Application
+## 14. AI Generation, Application & Audit-Response Chatbot
 
-**Tables: 15**
+**Tables: 19**
 
 ### Relationship Structure
 
@@ -718,11 +735,19 @@ ai_generation_job (generation request)
        └─ ai_result_item (individual draft)
 
 User review/selection → applied to business items/document body → review/approval
+
+validation_project · app_user · login_session
+  └─ ai_chat_session (audit-response chatbot conversation)
+       └─ ai_chat_message (user question / chatbot answer)
+            ├─ ai_chat_citation (answer evidence: revision and location of approved business records)
+            └─ ai_sensitive_detection (sensitive-information detection on question outbound data)
 ```
 
 ### Overview
 
 Manages the process from an AI generation request through user review to actual application in business work. Generation requests, result sets and individual drafts are kept separate, and the requirement, risk assessment, test or document body to which each adopted draft was applied is recorded. English translations of document sections and automatic evaluations of QIA processes (including a judgment score per question) are requested and applied through the same structure. Before data is sent to the AI, sensitive information in it is masked and the number of detections per type is recorded. AI features are turned on and off in the organization settings.
+
+The audit-response chatbot records the conversations a user opens in a project, the questions and answers, and the evidence behind each answer. A conversation is bound to the login session and ends when the chat is closed or the user logs out or the session expires; after reconnecting, a new conversation starts without the previous history. The search and answer scope is the project in which the conversation was opened and its system, and only approved and currently valid revisions are used as evidence.
 
 ### Table Roles
 
@@ -731,10 +756,14 @@ Manages the process from an AI generation request through user review to actual 
 | `ai_generation_job` | AI generation, translation and automatic evaluation requests, input conditions and progress status |
 | `ai_generation_result` | Generated result sets and whether the user selected and applied them |
 | `ai_result_item` | Individual drafts and the results of applying them to actual business work |
-| `ai_sensitive_detection` | Number of detections per type of the sensitive information masked before sending to the AI |
+| `ai_sensitive_detection` | Number of detections per type of the sensitive information masked before sending to the AI (generation jobs and chatbot questions) |
+| `ai_chat_session` | A chatbot conversation a user opened in one project, and its end reason |
+| `ai_chat_message` | User questions and chatbot answers in a conversation, with the answer type and failure reason |
+| `ai_chat_citation` | Revision, version and location of the business records cited by an answer |
 | `validation_project` | Basic information of validation projects and their progress and closure status |
 | `app_user` | User accounts, their organization, account status and permission level |
-| `requirement` | Requirement content and acceptance criteria, with revision and approval status |
+| `login_session` | Access session and end history recorded for each user login |
+| `requirement` | Requirement classification and content, with revision and approval status |
 | `fra_item` | Risk scenarios, assessment results and SOP basis for each requirement |
 | `iq_item` | Installation qualification test content and criteria, with protocol revisions |
 | `oq_item` | Operational qualification test content and criteria, with protocol revisions |
@@ -749,6 +778,8 @@ Manages the process from an AI generation request through user review to actual 
 - Generation completion, user selection and business application are separate states. The fact that the AI produced a result does not by itself mean that the result has been applied to business work or approved.
 - New items can be reviewed in a preview before being applied, and are linked to the actual business items after application. Document generation is requested against a document revision, and the result is applied to the body of the corresponding section. Because the VP keeps its original sections separately, VP generation is requested against the VP revision, and the result is applied to the VP sections.
 - AI results are applied only to drafts in progress or to new revisions. They do not overwrite original content after submission, and applied content also goes through the normal review and approval process.
-- The actual detected values are not stored; only the number per type is kept. Checked types are recorded even with 0 detections, and data is sent to the AI only after the detection result is stored.
+- The actual detected values are not stored; only the number per type is kept. Checked types are recorded even with 0 detections, and data is sent to the AI only after the detection result is stored. Chatbot questions are masked the same way, once per question.
+- Only one chatbot conversation per user and project can be open, and users see only their own open conversation. If the user loses view permission on the project or AI features are turned off, the conversation is ended at the next request.
+- Each answer records the revision, version and location of the records it is based on. An AI answer without evidence, or one that fails the scope or validity check, is not shown as is and is replaced with a request for more information or a failure message. Messages and citations are only added and never modified.
 
 [↑ Back to contents](#top)

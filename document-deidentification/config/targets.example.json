@@ -1,0 +1,12 @@
+{
+  "_comment": "작업기록/_대상목록.json 형식 예시(가상의 값). ext = 원본이 있는 최상위 경로(읽기만 함), project = 그 아래 상대 경로",
+  "ext": "E:\\",
+  "projects": [
+    {"project": "01. 예시 프로젝트 A", "num": 1, "files": 1200, "bytes": 3500000000},
+    {"project": "02. 예시 프로젝트 B", "num": 2, "files": 340, "bytes": 820000000},
+    {"project": "0. 이전 프로젝트\\03. 예시 프로젝트 C", "num": 3, "files": 95, "bytes": 120000000}
+  ],
+  "total_files": 1635,
+  "total_bytes": 4440000000,
+  "skipped": []
+}
