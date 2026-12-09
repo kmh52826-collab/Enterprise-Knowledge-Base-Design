@@ -10,7 +10,7 @@ Because a large share of the roughly 120,000 files were screen captures and scan
 
 ## Shared GPU OCR Server (ocr_server.py)
 
-When each worker opened its own GPU sessions, only a few workers could run on a 12GB GPU. OCR was therefore consolidated into a single server.
+When each worker opened its own GPU sessions, the number of workers on a 12GB GPU could not be raised to 4 or more. OCR was therefore consolidated into a single server.
 
 - It listens on `127.0.0.1` only and uses an authentication key. Nothing is transmitted externally.
 - It keeps N sessions open (`_ocr_sess.txt`, 4–5) and serves requests from multiple workers.
