@@ -599,7 +599,7 @@ Review and approval procedures, assignees and processing results used by many bu
 
 - Approval route settings are kept separate from actual approval workflows. An approval workflow is created at submission, and review and approval history is recorded according to the route and assignments applied at that time. When the workflow is rejected or cancelled, the target revision is also closed with the same status, and any modification proceeds as a new revision.
 - An electronic signature is linked to the exact target and revision, and the signed original content is preserved with it. Each signing verifies the signer's identity with a signature-only password separate from the login password, and changing the body after signing requires a new revision and a new signature.
-- Approval status and assignee actions are checked in the approval workflow records, and actions across all business operations in the audit trail. The audit trail adds new records without modifying existing content, and records made by the system or batch jobs rather than by people are distinguished by the SYSTEM_PROCESS menu.
+- Approval status and assignee actions are checked in the approval workflow records, and actions across all business operations in the audit trail. The audit trail adds new records without modifying existing content, and records made by the system or batch jobs rather than by people are distinguished by the SYSTEM_PROCESS menu. The audit trail also stores the project to which the recorded target belongs so that records can be queried by project; records that do not belong to a project are treated as common.
 
 [↑ Back to contents](#top)
 
