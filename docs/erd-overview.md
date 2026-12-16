@@ -128,7 +128,7 @@ file_link_request"]
             direction LR
             LIBRARY["⑬ Library &<br/>Regulatory Basis
 library_item
-urs_category
+validation_category
 regulatory_source
 regulatory_clause
 requirement_regulation
@@ -198,7 +198,7 @@ traceability_link"]
 | Business records ↔ `evidence_link` ↔ `file_asset` | Links registered files as evidence for tests and documents. `report_generation` manages PDF generation jobs and the generated output files. |
 | `regulatory_source` → `regulatory_clause` → regulatory basis for requirements and library items | Distinguishes editions of regulation documents from their clauses, and links the applicable basis through `requirement_regulation` and `library_item_regulation`. |
 | `library_item` → requirements, risk assessments, test items | Imports reusable content and references the source library item. Imported items are managed independently and do not automatically reflect later library changes. |
-| `urs_category` → `library_item` | Manages URS categories as a three-level list of major, middle and sub categories. Library URS items point to one sub category, and URS entries store the category names selected from the list or entered directly. |
+| `validation_category` → `library_item` | Manages the categories shared by URS, FRA, IQ, OQ and PQ as a three-level list of major, middle and sub categories. Every library item points to one sub category, and URS entries store the category names selected from the list or entered directly. |
 | `ai_generation_job` → `ai_generation_result` → `ai_result_item` | Distinguishes AI generation requests, result sets and individual drafts. After user selection and application to the business work, the review and approval procedure of that work applies. |
 | `ai_generation_job` · `ai_chat_message` → `ai_sensitive_detection` | Before sending to the AI, sensitive information in the outbound data of generation requests and chatbot questions is masked and the number of detections per type is recorded. The actual values are not stored. |
 | `validation_project` · `login_session` → `ai_chat_session` → `ai_chat_message` → `ai_chat_citation` | Records the chatbot conversations a user opens in a project, their questions and answers, and the evidence behind each answer. A conversation ends when the chat is closed or the login ends, and only approved and currently valid revisions of that project and its system are used as evidence. |
