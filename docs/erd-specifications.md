@@ -221,7 +221,7 @@ fra_item ─ requirement
 
 ### Overview
 
-The URS manages the requirements to be validated, and the FDS and DDS manage the functional design and detailed design documents. DQ assesses the suitability of requirements and designs, and FRA records the risks and the rationale for their mitigation for each requirement. Regulatory clauses and the library are linked as the basis for authoring and assessment. URS entries are classified by major, middle and sub category names, which can be selected from the list (urs_category) or entered directly. All three values are required on save, and the sub category name is used as the item name instead of a separate function name.
+The URS manages the requirements to be validated, and the FDS and DDS manage the functional design and detailed design documents. DQ assesses the suitability of requirements and designs, and FRA records the risks and the rationale for their mitigation for each requirement. Regulatory clauses and the library are linked as the basis for authoring and assessment. URS entries are classified by major, middle and sub category names, which can be selected from the list (validation_category) or entered directly. All three values are required on save, and the sub category name is used as the item name instead of a separate function name.
 
 ### Table Roles
 
@@ -683,20 +683,20 @@ regulatory_source (regulatory document edition)
 library_item
   └─ used for authoring URS/FRA/IQ/OQ/PQ
 
-urs_category (URS category: major ─ middle ─ sub)
-  └─ sub category ─ library_item (URS)
+validation_category (validation category: major ─ middle ─ sub)
+  └─ sub category ─ library_item (reusable item)
 ```
 
 ### Overview
 
-The library provides reusable items for authoring requirements, risk assessments and tests. The regulatory basis is managed as document editions and individual clauses, and the necessary clauses are linked to requirements and library items. URS categories are managed as a three-level list of major, middle and sub categories; library URS items point to one sub category, and URS entries receive copies of the category names.
+The library provides reusable items for authoring requirements, risk assessments and tests. The regulatory basis is managed as document editions and individual clauses, and the necessary clauses are linked to requirements and library items. Validation categories are a three-level list of major, middle and sub categories shared by URS, FRA, IQ, OQ and PQ; every library item points to one sub category, and URS entries receive copies of the category names.
 
 ### Table Roles
 
 | Table | Role |
 |---|---|
 | `library_item` | Reusable items for authoring requirements, risk assessments and tests |
-| `urs_category` | List of URS major, middle and sub categories, with whether each is active |
+| `validation_category` | List of major, middle and sub categories shared by URS, FRA, IQ, OQ and PQ, with whether each is active |
 | `regulatory_source` | Documents and editions of regulations, guidelines and internal SOPs |
 | `regulatory_clause` | Individual clauses of regulatory documents, with the clause text referenced by the AI and a summary for display |
 | `requirement_regulation` | Links between requirements and regulatory clauses, with the rationale for applying them |
