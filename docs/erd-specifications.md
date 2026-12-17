@@ -609,7 +609,7 @@ Review and approval procedures, assignees and processing results used by many bu
 
 ## 12. Deliverables, Document Revisions & Files
 
-**Tables: 17**
+**Tables: 18**
 
 ### Relationship Structure
 
@@ -620,6 +620,7 @@ deliverable_document (deliverable)
        └─ report_generation (PDF generation)
             └─ file_asset (output file)
 vp_plan (validation plan) ─ report_generation (VP PDF generation)
+deviation (closed deviation) ─ report_generation (deviation report PDF generation)
 
 User upload → file_scan_job (scan) → file_asset (registered after passing the scan)
      └─ file_link_request (link request) → automatically linked to evidence / design file / VA attachment when the scan passes
@@ -641,6 +642,7 @@ For a user upload, the scan attempts and results of the quarantined original are
 | `deliverable_section` | Sections and body text included in a document revision |
 | `report_generation` | PDF generation requests, progress status and output file |
 | `vp_plan` | Revisions and approval status of the validation plan |
+| `deviation` | Deviations arising from test failures and their overall processing status |
 | `file_scan_job` | Quarantined original of a user upload, scan attempts and results, and link to the registered file |
 | `file_asset` | Origin, storage location and original-identification information of files used in business operations |
 | `evidence_link` | Links between business records and evidence files |
