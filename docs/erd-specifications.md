@@ -58,7 +58,7 @@ app_user
 
 ### Overview
 
-Users and groups are managed per organization, and business roles and access permissions are granted to individuals and groups. The structure separately manages roles such as author, reviewer and approver, access permissions for screens and projects, and inventory business permissions. The login method (SSO or platform password) is set per organization, and an electronic signature verifies the signer's identity with a signature-only password separate from the login password. If the signature password is forgotten or locked, users can reset it themselves through an email link. Each login leaves an access session record, and its end time and reason are recorded with it. Accounts for automated system processing belong to the SYSTEM organization, and administrators from the developer company belong to the VENDOR organization. Maintenance mode, which blocks write requests before deployment or infrastructure work, keeps a history of its notices, starts, ends and cancellations.
+Users and groups are managed per organization, and business roles and access permissions are granted to individuals and groups. The structure separately manages roles such as author, reviewer and approver, access permissions for screens and projects, and inventory business permissions. The login method (SSO or platform password) is set per organization, and an electronic signature verifies the signer's identity with a signature-only password separate from the login password. If the login password (for platform-password accounts) or the signature password is forgotten or locked, users can reset it themselves through an email link. Each login leaves an access session record, and its end time and reason are recorded with it. Accounts for automated system processing belong to the SYSTEM organization, and administrators from the developer company belong to the VENDOR organization. Maintenance mode, which blocks write requests before deployment or infrastructure work, keeps a history of its notices, starts, ends and cancellations.
 
 ### Table Roles
 
@@ -75,7 +75,7 @@ Users and groups are managed per organization, and business roles and access per
 | `inventory_role_grant` | Inventory authoring, review, approval and disposal permissions for individuals and groups |
 | `user_signature_credential` | Signature-only password used for electronic signature re-authentication, with lock and expiry status |
 | `login_session` | Access session per login, with its end time and reason |
-| `email_link_token` | Link (token hash) of account invitation and self-service signature password reset emails, with its expiry and usage status |
+| `email_link_token` | Link (token hash) of account invitation, login password reset and self-service signature password reset emails, with its expiry and usage status |
 | `maintenance_window` | Notices, starts, ends and cancellations of maintenance mode, which blocks write requests |
 | `validation_project` | Basic information of validation projects and their progress and closure status |
 
