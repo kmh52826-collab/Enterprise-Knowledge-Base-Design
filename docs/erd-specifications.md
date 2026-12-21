@@ -691,7 +691,7 @@ validation_category (validation category: major ─ middle ─ sub)
 
 ### Overview
 
-The library provides reusable items for authoring requirements, risk assessments and tests. The regulatory basis is managed as document editions and individual clauses, and the necessary clauses are linked to requirements and library items. Validation categories are a three-level list of major, middle and sub categories shared by URS, FRA, IQ, OQ and PQ; every library item points to one sub category, and URS entries receive copies of the category names.
+The library provides reusable items for authoring requirements, risk assessments and tests. The regulatory basis is managed as document editions and individual clauses, and the necessary clauses are linked to requirements and library items. Validation categories are a three-level list of major, middle and sub categories shared by URS, FRA, IQ, OQ and PQ; every library item points to one sub category, and URS entries receive copies of the category names. The system inventory also stores category names, and on save it is checked that the combination exists in the list.
 
 ### Table Roles
 
