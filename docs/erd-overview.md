@@ -1,6 +1,6 @@
 # Validation Management Platform Overall Data Structure
 
-This diagram groups all **86 tables** into **14 business areas**. Each box shows the actual table names, and each table is placed only once.
+This diagram groups all **87 tables** into **14 business areas**. Each box shows the actual table names, and each table is placed only once.
 
 The area numbers and names match areas 1–14 in the [ERD Specifications](./erd-specifications.md).
 
@@ -25,6 +25,7 @@ inventory_role_grant
 user_signature_credential
 login_session
 email_link_token
+sso_login_request
 maintenance_window"]
         PROJECT["② System Inventory &<br/>Project Management
 system_asset

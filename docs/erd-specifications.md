@@ -2,7 +2,7 @@
 
 # ERD Specifications
 
-This document describes the 86 tables of the Validation Management Platform, divided into 14 business areas. For each area, you can see the information it manages and how its main tables are connected.
+This document describes the 87 tables of the Validation Management Platform, divided into 14 business areas. For each area, you can see the information it manages and how its main tables are connected.
 
 To see the connections between business areas at a glance, refer to the **[Overall Data Structure](./erd-overview.md)**.
 
@@ -34,7 +34,7 @@ The relationship structures are simplified diagrams showing the main connections
 
 ## 1. Organization, Users & Permissions
 
-**Tables: 14**
+**Tables: 15**
 
 ### Relationship Structure
 
@@ -44,6 +44,7 @@ organization
   │    ├─ user_signature_credential (electronic signature password)
   │    ├─ login_session (login session)
   │    └─ email_link_token (email link token)
+  │         └─ sso_login_request (SSO login request)
   └─ user_group
        ├─ user_group_member ─ app_user
        └─ group_role ─ role
@@ -58,7 +59,7 @@ app_user
 
 ### Overview
 
-Users and groups are managed per organization, and business roles and access permissions are granted to individuals and groups. The structure separately manages roles such as author, reviewer and approver, access permissions for screens and projects, and inventory business permissions. The login method (SSO or platform password) is set per organization, and an electronic signature verifies the signer's identity with a signature-only password separate from the login password. If the login password (for platform-password accounts) or the signature password is forgotten or locked, users can reset it themselves through an email link. Each login leaves an access session record, and its end time and reason are recorded with it. Accounts for automated system processing belong to the SYSTEM organization, and administrators from the developer company belong to the VENDOR organization. Maintenance mode, which blocks write requests before deployment or infrastructure work, keeps a history of its notices, starts, ends and cancellations.
+Users and groups are managed per organization, and business roles and access permissions are granted to individuals and groups. The structure separately manages roles such as author, reviewer and approver, access permissions for screens and projects, and inventory business permissions. The login method (SSO or platform password) is set per organization, and an electronic signature verifies the signer's identity with a signature-only password separate from the login password. If the login password (for platform-password accounts) or the signature password is forgotten or locked, users can reset it themselves through an email link. Each login leaves an access session record, and its end time and reason are recorded with it. One-time check values used only during an SSO login are not business records, so they expire after 10 minutes and are deleted one day after expiry. Accounts for automated system processing belong to the SYSTEM organization, and administrators from the developer company belong to the VENDOR organization. Maintenance mode, which blocks write requests before deployment or infrastructure work, keeps a history of its notices, starts, ends and cancellations.
 
 ### Table Roles
 
@@ -76,6 +77,7 @@ Users and groups are managed per organization, and business roles and access per
 | `user_signature_credential` | Signature-only password used for electronic signature re-authentication, with lock and expiry status |
 | `login_session` | Access session per login, with its end time and reason |
 | `email_link_token` | Link (token hash) of account invitation, login password reset and self-service signature password reset emails, with its expiry and usage status |
+| `sso_login_request` | Temporary values created when an SSO login starts and used once to check the request returning from the IdP (valid for 10 minutes, deleted 1 day after expiry) |
 | `maintenance_window` | Notices, starts, ends and cancellations of maintenance mode, which blocks write requests |
 | `validation_project` | Basic information of validation projects and their progress and closure status |
 
