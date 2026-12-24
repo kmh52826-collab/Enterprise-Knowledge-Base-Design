@@ -1,6 +1,6 @@
 # AI Services: Architecture and Data Design
 
-This document describes the AI services of the validation management platform: what they produce, how a request flows through the system, how the output is checked, and how it enters regulated records. I co-developed these services with external AI engineers and designed the data they read and write ([Section 8](#8-data-model-how-ai-output-enters-regulated-records)).
+This document describes the AI services of the validation management platform: what they produce, how a request flows through the system, how the output is checked, and how it enters regulated records. I led this work with two external AI engineers, setting the direction, reviewing their work, and designing the data the services read and write ([Section 8](#8-data-model-how-ai-output-enters-regulated-records)).
 
 > The source code, prompts, and configuration values are company assets and are not published. This document describes structure and design only. Examples are illustrative.
 

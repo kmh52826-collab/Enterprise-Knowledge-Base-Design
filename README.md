@@ -2,7 +2,7 @@
 > **AI-Powered Validation Management Platform for Regulated Environments**
 
 **Period:** Aug 2026 – Dec 2026  
-**Role:** Data Architect & AI Service Co-developer (Relational Data Modeling, Document De-identification, AI Service Development and Data Design)  
+**Role:** Data Architect & AI Workstream Lead (Relational Data Modeling, Document De-identification, AI Service Direction and Data Design)  
 
 > **Notice & Disclaimer:**  
 > - **Security & Dummy Data Disclaimer:** All example data, figures, identifiers, and source code samples in this repository and its technical documents are **dummy data**, processed or substituted for information security and confidentiality. No internal trade secrets, security data, or real customer information of the company are included.  
@@ -16,7 +16,7 @@ This project built an **AI-based Validation Management Platform** that complies 
 
 The platform manages the **end-to-end validation lifecycle** in a single system, from validation planning and pre-assessment through URS, design (FDS/DDS) and design qualification (DQ), functional risk assessment (FRA), qualification testing (IQ/OQ/PQ), deviation management, and the validation summary report (VSR).
 
-I designed the data model of the entire platform, including the data that the AI services read and write, and co-developed the AI services with external AI engineers (OpenAI API, LangGraph). This portfolio focuses on four areas:
+I designed the data model of the entire platform, including the data that the AI services read and write, and led the AI workstream with two external AI engineers (OpenAI API, LangGraph). This portfolio focuses on four areas:
 - **Relational Data Modeling for Regulatory Compliance (RDBMS ERD, 87 tables)**
 - **De-identification Pipeline Preparing Deliverable Documents for the AI Knowledge Base (120,000 files)**
 - **AI Services for Validation Documents and Audit Response, and Their Data Design**
@@ -83,7 +83,7 @@ So that external AI engineers could use the deliverables written by the in-house
 ---
 
 ### 3. AI Services for Validation Documents and Audit Response
-I co-developed the platform's AI services with external AI engineers and designed the data they read and write. The services run in a separate Python service (FastAPI, LangGraph) that the backend calls and consist of four parts:
+I led the development of the platform's AI services with two external AI engineers: I set the direction and the tasks, reviewed their work and gave feedback, designed the data the services read and write, and consolidated the results so that the services can be operated and maintained after the engineers leave. The services run in a separate Python service (FastAPI, LangGraph) that the backend calls and consist of four parts:
 
 - **Document Generation (10 types):** Writes each section of a deliverable (VP, VA, QIA, URS, FDS, FRA, DQ, IQ, OQ, PQ) from project and system information, regulatory clauses, and, for stages that have items, the confirmed items of that stage. Confirmed items are inserted into the document tables unchanged; the model writes only the surrounding text.
 - **Item Generation (6 types):** Proposes drafts of URS requirements, FRA risk scenarios (with severity, occurrence, and detectability scores), IQ/OQ/PQ test procedures, and answers to the 10 QIA questions. The model is not asked for risk class or priority; code computes them from the scores using the risk assessment calculation rules defined in the data dictionary.
