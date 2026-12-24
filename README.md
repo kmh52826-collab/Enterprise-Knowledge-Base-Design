@@ -90,6 +90,10 @@ I co-developed the platform's AI services with external AI engineers and designe
 - **Translation:** Translates document sections and rejects any translation in which the number of masking tokens differs from the source.
 - **Audit Response Chatbot:** An agent that chooses among 14 lookup tools over the platform database, streams its answer, and cites only records it actually retrieved.
 
+[![AI Services Overview](images/ai/ai-overview.png)](images/ai/ai-overview.png)
+
+> The backend is the only caller of the AI service: it submits generation and translation jobs, receives the results by callback, and relays chatbot questions and streamed answers.
+
 Design choices that make generative AI usable in a regulated workflow:
 - **Human in the loop:** AI output is stored as a draft. It becomes a business record only after a user adopts and applies it; the record keeps its AI origin and can be traced back to the job, model, and prompt version that produced it.
 - **Checked structured output:** Every model response must follow a JSON contract that code validates; if the check fails, the request is sent to the model again with the reason, up to three attempts per call.

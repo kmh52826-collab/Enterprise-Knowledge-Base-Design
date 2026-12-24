@@ -21,6 +21,8 @@ This document describes the AI services of the validation management platform: w
 
 The AI services run in a separate Python service (FastAPI, LangGraph) behind the backend (Java, Spring Boot). The web client does not call the AI service directly. There are four services with 18 functions in total.
 
+[![AI services overview: the backend submits document, item, and translation jobs to the AI service and receives callbacks; chatbot questions and streamed answers also pass through the backend](../images/ai/ai-overview.png)](../images/ai/ai-overview.png)
+
 | Service | What it produces | Main inputs | Stored as |
 |---|---|---|---|
 | Document generation (10) | Section text of VP, VA, QIA, URS, FDS, FRA, DQ, IQ, OQ, PQ | Table of contents, project and system information, regulatory clauses, confirmed items of the stage | `DOCUMENT_SECTION` result items |
@@ -38,22 +40,7 @@ Two principles shape all four services:
 
 Document generation, item generation, and translation follow the same path. Generating a document can take minutes, so the backend does not wait on an open request: it submits a job, receives an immediate acknowledgment, and gets the result later through a callback.
 
-```mermaid
-sequenceDiagram
-    participant U as User (Web)
-    participant B as Backend
-    participant A as AI Service
-    participant L as LLM API
-    U->>B: Request a draft
-    B->>B: Mask names and companies, create the job
-    B->>A: Submit job (job ID, callback address, one-time token, inputs)
-    A-->>B: Accepted (empty response)
-    A->>L: Generate and check (up to 3 attempts per call)
-    L-->>A: Structured output
-    A->>B: Callback: COMPLETED or FAILED, result, model, prompt version
-    B->>B: Restore masked values, store the result items
-    U->>B: Review drafts, adopt and apply
-```
+[![Asynchronous job sequence: the backend masks names and creates the job; the AI service checks the token and input, accepts or rejects at once, calls the LLM under code checks, and returns a COMPLETED or FAILED callback](../images/ai/async-job-flow.png)](../images/ai/async-job-flow.png)
 
 - **Before a job exists:** The AI service checks the service token and the input format. A request that fails is rejected immediately, and no job or callback is created.
 - **While a job runs:** A job runner executes a limited number of jobs at once, each with a time limit. A job that exceeds the time limit, or that is still running when the service shuts down normally, is reported back as FAILED with an error code.
@@ -65,6 +52,8 @@ sequenceDiagram
 
 Ten deliverable types are generated section by section: VP, VA, QIA, URS, FDS, FRA, DQ, IQ, OQ, and PQ. VP, VA, FDS, and DQ have no item-generation step, so their documents are written from project, system, and regulatory information alone.
 
+[![Document generation: the table of contents, project and system information, regulatory clauses, and confirmed items feed section writing; a section that fails the code checks is generated again, and confirmed items are inserted unchanged](../images/ai/document-generation.png)](../images/ai/document-generation.png)
+
 - **Only the requested sections:** The service writes only the sections in the table of contents it receives, in that order, and does not add default sections.
 - **Confirmed items stay unchanged:** Items that users have already confirmed in the stage (for example, the URS requirements) are inserted into the document tables as they are. The model writes the surrounding text and does not rewrite confirmed content.
 - **Masking tokens are preserved:** If the output contains a masking token that was not in the input, or a changed form of one, the section is generated again.
@@ -74,6 +63,8 @@ Ten deliverable types are generated section by section: VP, VA, QIA, URS, FDS, F
 ## 4. Item Generation
 
 Six stages have item generation. Each returns drafts in a versioned JSON envelope that the backend stores as is.
+
+[![Item generation by stage: the steps for URS, FRA, IQ/PQ, OQ, and QIA, and whether each step is a model call or code](../images/ai/item-generation.png)](../images/ai/item-generation.png)
 
 | Stage | Draft produced | Notes |
 |---|---|---|
@@ -89,24 +80,15 @@ Six stages have item generation. Each returns drafts in a versioned JSON envelop
 
 Translation works on document sections (title and body). Because the input contains masking tokens, the output must contain the same number of tokens; if it does not, the section is requested again, with at most three attempts in total.
 
+[![Translation loop: a translation is accepted only if it has the same number of masking tokens as the source, with at most 3 attempts](../images/ai/translation-check.png)](../images/ai/translation-check.png)
+
 ---
 
 ## 6. Audit Response Chatbot
 
 The chatbot answers an auditor's or a user's question about one project. Unlike the other services, it streams its answer (Server-Sent Events) instead of using a callback, because the user is waiting for it.
 
-```mermaid
-flowchart LR
-    Q[Question] --> AG[Agent: LLM]
-    AG -->|tool call| T[14 lookup tools]
-    T -->|lookup API, one-time chat token| B[Backend]
-    B -->|SQL| DB[(PostgreSQL)]
-    T -->|results and citation candidates| AG
-    AG -->|final answer| P[Privacy filter]
-    P -->|streamed| R[Answer]
-    AG -->|candidate numbers| S[Citation selection]
-    S --> C[Citations]
-```
+[![Chatbot agent loop: the agent uses 14 lookup tools that call backend APIs over PostgreSQL; citation candidates are recorded from tool results and selected by number, and the answer passes a privacy filter before streaming](../images/ai/chatbot-agent.png)](../images/ai/chatbot-agent.png)
 
 - **Retrieval happens in the database:** Each tool calls one lookup API of the backend (requirements, risk assessments, tests, phase documents, change history, and so on). Filtering, search, and joins are done in SQL; the tools only validate inputs, batch calls, and trim large results.
 - **Authorization per question:** The backend issues a token that is valid for one question only. The AI service uses it to call the lookup APIs and never passes it to the model.
@@ -117,6 +99,8 @@ flowchart LR
 ---
 
 ## 7. Reliability and Versioning
+
+[![One model call: code checks the response; a correctable failure is sent back with the reason, a transient failure is retried after the suggested delay, with up to 3 attempts](../images/ai/model-call-checks.png)](../images/ai/model-call-checks.png)
 
 - **Structured output contract:** Every model response must be a JSON object that has the required keys and satisfies the function-specific rules, and code checks it. A correctable failure (for example, a malformed response or an output that hit the length limit) is sent back to the model with the reason; a transient failure is retried after the delay the provider suggests. Each call has at most three attempts.
 - **Reasoning effort per function:** Steps that write text use a higher reasoning effort than simpler steps such as risk scoring, translation, and citation selection. The settings are kept in one place so they can be changed together.
@@ -139,15 +123,7 @@ Within the AI services, I designed this data model myself. In a GxP system, an A
 | [`ai_chat_message`](data-dictionary.md#table-ai_chat_message) | One question or one answer, with the model and prompt version for answers |
 | [`ai_chat_citation`](data-dictionary.md#table-ai_chat_citation) | A business record cited by an answer, pinned to its revision, version, and location |
 
-```mermaid
-flowchart LR
-    J[ai_generation_job] --> R[ai_generation_result]
-    R --> I[ai_result_item]
-    I -->|adopted and applied| BR[Business item revision<br/>source_type = AI_DRAFT]
-    CS[ai_chat_session] --> CM[ai_chat_message]
-    CM --> CC[ai_chat_citation]
-    CC -->|pinned revision| BR2[Cited business record]
-```
+[![AI data model: job, result, and result item lead to a business record revision marked AI_DRAFT; chat session, message, and citation lead to the cited record pinned to its revision](../images/ai/ai-data-model.png)](../images/ai/ai-data-model.png)
 
 - **Three separate states:** Generated, adopted (by whom and when), and applied (to which revision) are recorded separately, so a draft that was shown but never used is still part of the record.
 - **Origin on the business record:** Requirements, risk scenarios, and test items carry a source type (manual entry, library, system package, or AI draft), so AI-originated content stays identifiable after users edit it.
