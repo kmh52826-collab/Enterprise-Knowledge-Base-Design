@@ -1,4 +1,4 @@
-# Validation Management Platform & Hybrid Knowledge Base Design
+# Validation Management Platform: Regulated Data Architecture and AI Services
 > **AI-Powered Validation Management Platform for Regulated Environments**
 
 **Period:** Aug 2026 – Dec 2026  
@@ -6,7 +6,10 @@
 
 > **Notice & Disclaimer:**  
 > - **Security & Dummy Data Disclaimer:** All example data, figures, identifiers, and source code samples in this repository and its technical documents are **dummy data**, processed or substituted for information security and confidentiality. No internal trade secrets, security data, or real customer information of the company are included.  
-> - **Source Code Availability:** The source code of the platform services (Backend and AI) is a company asset and is not published. This repository publishes the data model documents I designed ([Data Dictionary](docs/data-dictionary.md), [ERD Specifications](docs/erd-specifications.md), [Overall Data Structure](docs/erd-overview.md)), the code of the [document de-identification pipeline](document-deidentification/) whose development I led, and a document that describes the structure and design of the AI services without source code ([AI Services](docs/ai-services.md)). I can explain the unpublished parts in more detail on request.
+> - **Source Code Availability:** The source code of the platform services (Backend and AI) is a company asset and is not published; I am glad to explain it in more detail on request. This repository publishes three things:
+>   - **Data model documents (my design):** [Data Dictionary](docs/data-dictionary.md), which links to the ERD Specifications and the Overall Data Structure.
+>   - **Document de-identification pipeline (development led by me):** [pipeline code](document-deidentification/)
+>   - **AI services design document:** [AI Services](docs/ai-services.md), which describes structure and design without source code.
 
 ---
 
@@ -65,9 +68,7 @@ Reflecting the complexity of a highly regulated domain, I personally designed th
 - **Design Trade-off:** Polymorphic references were used to link revisions of many kinds of deliverables to each other. As a result, referential integrity must be validated in the application layer rather than by database foreign keys. To compensate, I defined rules under which the server checks the target table, primary key, and revision at every save, submission, and approval.
 
 #### Data Model Documents
-- [Data Dictionary](docs/data-dictionary.md) — columns, constraints, and business rules of the 87 tables
-- [ERD Specifications](docs/erd-specifications.md) — table relationships in each of the 14 business areas
-- [Overall Data Structure](docs/erd-overview.md) — overall structure across areas
+- [Data Dictionary](docs/data-dictionary.md) — columns, constraints, and business rules of the 87 tables. It also links to the table relationships in each of the 14 business areas (ERD Specifications) and the overall structure across areas (Overall Data Structure).
 
 ---
 
