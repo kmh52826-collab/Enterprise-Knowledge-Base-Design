@@ -133,5 +133,6 @@ Within the AI services, I designed this data model myself. In a GxP system, an A
 ## 9. Limitations and Next Steps
 
 - The chatbot retrieves only what its predefined lookup tools expose. It cannot search the content of unstructured documents and handles multi-hop questions only as far as the tools allow.
+- Lookups return the latest revision together with its approval status; they do not restrict evidence to approved revisions.
 - The de-identified document corpus prepared in this project (README, Section 2) is not yet indexed for semantic search.
 - These limits motivate the research direction in the README, Section 4: retrieval that combines semantic search with the validity and approval constraints of the relational model.

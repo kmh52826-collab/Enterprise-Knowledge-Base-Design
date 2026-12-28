@@ -42,7 +42,7 @@ I designed the data model of the entire platform, including the data that the AI
 
 [![System Overview & Architecture](images/system-overview.png)](images/system-overview.png)
 
-> The diagram above shows the platform architecture. The Vector DB and Graph DB in the diagram were not built in this project; they are part of the research direction described in Section 4.  
+> The diagram above shows the platform architecture. The dashed area (validity-aware hybrid retrieval) was not built in this project; it is the research direction described in Section 4.  
 > Click the image to view it at full resolution.
 
 ## Architecture Summary
@@ -52,7 +52,7 @@ I designed the data model of the entire platform, including the data that the AI
 - **Data Architecture** : 
   - **RDBMS (PostgreSQL)** : Management of Core Data, Audit Trail, and Source of Truth
   - **Object Storage (S3)** : Document Repository & Evidence Storage
-  - **Vector DB · Graph DB (Research Direction)** : Semantic Search, End-to-End Lineage, and Impact/Dependency Analysis
+  - **Validity-Aware Hybrid Retrieval (Research Direction, Section 4)** : Semantic Search (pgvector) with validity filtering in the same PostgreSQL database, and a Lineage Graph Model over the trace links
 
 ---
 
@@ -105,10 +105,12 @@ Design choices that make generative AI usable in a regulated workflow:
 ---
 
 ### 4. Research Direction: Validity-Aware Hybrid Retrieval for Regulatory Audit
-In a regulatory audit, the evidence presented by the AI must be "documents that are currently valid and approved," not "documents similar to the question." This project did not build a vector or graph store; this section describes the research direction that follows from the data model in Section 1, the de-identified corpus in Section 2, and the chatbot in Section 3.
+In a regulatory audit, the evidence presented by the AI must be "documents that are currently valid and approved," not "documents similar to the question." This section describes a research direction that follows from the data model in Section 1, the de-identified corpus in Section 2, and the chatbot in Section 3; it was not built in this project.
 
 - **Problem:** Retired earlier versions, unapproved drafts, and replaced risk assessments are semantically very close to a question. If evidence is selected by semantic similarity alone, evidence that cannot be used in an audit rises to the top.
-- **Current Baseline:** The audit response chatbot built in this project has the LLM select and call 14 predefined lookup tools over the relational database (URS, FRA, phase-specific documents, change history, etc.). It is accurate for structured questions but limited when it comes to unstructured document content or multi-hop questions ("Through which risk assessments and tests was this requirement approved?").
-- **Approach:** Embed the de-identified documents chunk by chunk (for example, in pgvector) and use the revision-pinned trace links and approval states of the relational schema as constraints at the retrieval stage: candidates are found by semantic search, and invalid evidence is filtered out before it is passed to the AI.
-- **Approval Lineage Graph:** Add an approval-lineage graph model (Graph DB) that can directly follow the path from requirement → risk assessment → test → approval.
+- **Current Baseline:** The audit response chatbot built in this project has the LLM select and call 14 predefined lookup tools over the relational database. It is accurate for structured questions, such as which designs and tests are linked to a requirement, but it has two limits.
+  - **Search scope:** Keyword search covers only requirement, risk assessment, and test items; document bodies must be opened and read one section at a time. Lookups cover the platform records of the current project, and the de-identified corpus from Section 2 is not searchable.
+  - **Validity:** Lookups return the latest revision together with its approval status, and linked designs and tests are shown at their latest revision rather than the revision that was linked. No step restricts evidence to approved revisions.
+- **Approach:** Embed the de-identified documents chunk by chunk in the same PostgreSQL database (pgvector), find candidates by semantic search, and filter out invalid evidence with the revision-pinned trace links and approval states of the relational schema before it reaches the AI. Because no separate store is added, the evidence keeps a single source of truth.
+- **Lineage Model:** The path from requirement → risk assessment → test → approval is already stored as relational data (trace links and approval records). Compare whether a lineage model that traverses this path as a graph answers multi-hop and impact-analysis questions better than SQL lookups, and consider a separate graph store only if that benefit is shown.
 - **Evaluation Plan:** Using real audit-question scenarios, compare the current approach (lookup tools), semantic search alone, and the approach combined with validity constraints. The metrics are evidence accuracy and the "invalid-evidence citation rate."
