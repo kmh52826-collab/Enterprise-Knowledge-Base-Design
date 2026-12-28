@@ -8,7 +8,7 @@
 > - **Security & Dummy Data Disclaimer:** All example data, figures, identifiers, and source code samples in this repository and its technical documents are **dummy data**, processed or substituted for information security and confidentiality. No internal trade secrets, security data, or real customer information of the company are included.  
 > - **Source Code Availability:** The source code of the platform services (Backend and AI) is a company asset and is not published; I am glad to explain it in more detail on request. This repository publishes three things:
 >   - **Data model documents:** [Data Dictionary](docs/data-dictionary.md), which links to the ERD Specifications and the Overall Data Structure.
->   - **Document de-identification pipeline:** [pipeline code](document-deidentification/)
+>   - **Document de-identification pipeline:** [pipeline code](document-deidentification/) that located identifying information in 120,000 project deliverables and replaced it with pseudonyms or masked it, published with its design and verification documents.
 >   - **AI services design document:** [AI Services](docs/ai-services.md), which describes structure and design without source code.
 
 ---
