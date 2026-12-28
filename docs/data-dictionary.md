@@ -17,8 +17,8 @@ For table relationships by business area, see **[ERD Specifications](./erd-speci
 
 ## 1. Document Overview
 
-- Total tables: **87**
-- Total columns: **1,402**
+- Total tables: **84**
+- Total columns: **1,365**
 - Domains: **27**
 - Naming convention: tables and columns use `snake_case`; the PK is an identifier column per entity
 - Date/time convention: stored in UTC in the DB; the user's or site's Timezone is applied on screens
@@ -140,15 +140,12 @@ For business revisions that have an approval status, the body, sub-steps, compos
 | 76 | AI | AI Generation Job | [`ai_generation_job`](#table-ai_generation_job) | `ai_job_id` | `project_id, requested_by, created_by, updated_by` | High | Y |
 | 77 | AI | AI Generation Result | [`ai_generation_result`](#table-ai_generation_result) | `ai_result_id` | `ai_job_id, selected_by, created_by, updated_by` | High | Y |
 | 78 | AI | AI Generation Result Item | [`ai_result_item`](#table-ai_result_item) | `ai_result_item_id` | `ai_result_id, created_by, updated_by` | High | Y |
-| 79 | AI | AI Outbound Data Sensitive-Information Detection Result | [`ai_sensitive_detection`](#table-ai_sensitive_detection) | `detection_id` | `ai_job_id, chat_message_id, created_by` | High | Y |
-| 80 | AI | AI Audit-Response Chatbot Conversation | [`ai_chat_session`](#table-ai_chat_session) | `chat_session_id` | `project_id, user_id, login_session_id, created_by, updated_by` | High | Y |
-| 81 | AI | AI Audit-Response Chatbot Message | [`ai_chat_message`](#table-ai_chat_message) | `chat_message_id` | `chat_session_id, question_message_id, created_by` | High | Y |
-| 82 | AI | AI Audit-Response Chatbot Answer Citation | [`ai_chat_citation`](#table-ai_chat_citation) | `chat_citation_id` | `chat_message_id, created_by` | High | Y |
-| 83 | Regulation | Regulatory Basis Document | [`regulatory_source`](#table-regulatory_source) | `regulatory_source_id` | `file_id, verified_by, created_by, updated_by` | High | Y |
-| 84 | Regulation | Regulatory Clause | [`regulatory_clause`](#table-regulatory_clause) | `regulatory_clause_id` | `regulatory_source_id, created_by, updated_by` | High | Y |
-| 85 | Regulation | Requirement Regulatory Basis | [`requirement_regulation`](#table-requirement_regulation) | `requirement_regulation_id` | `requirement_id, regulatory_clause_id, created_by, updated_by` | High | Y |
-| 86 | Regulation | Library Regulatory Basis | [`library_item_regulation`](#table-library_item_regulation) | `library_item_regulation_id` | `library_id, regulatory_clause_id, created_by, updated_by` | High | Y |
-| 87 | Operation | Maintenance Mode History | [`maintenance_window`](#table-maintenance_window) | `maintenance_window_id` | `created_by, started_by, ended_by` | High | Y |
+| 79 | AI | AI Outbound Data Sensitive-Information Detection Result | [`ai_sensitive_detection`](#table-ai_sensitive_detection) | `detection_id` | `ai_job_id, created_by` | High | Y |
+| 80 | Regulation | Regulatory Basis Document | [`regulatory_source`](#table-regulatory_source) | `regulatory_source_id` | `file_id, verified_by, created_by, updated_by` | High | Y |
+| 81 | Regulation | Regulatory Clause | [`regulatory_clause`](#table-regulatory_clause) | `regulatory_clause_id` | `regulatory_source_id, created_by, updated_by` | High | Y |
+| 82 | Regulation | Requirement Regulatory Basis | [`requirement_regulation`](#table-requirement_regulation) | `requirement_regulation_id` | `requirement_id, regulatory_clause_id, created_by, updated_by` | High | Y |
+| 83 | Regulation | Library Regulatory Basis | [`library_item_regulation`](#table-library_item_regulation) | `library_item_regulation_id` | `library_id, regulatory_clause_id, created_by, updated_by` | High | Y |
+| 84 | Operation | Maintenance Mode History | [`maintenance_window`](#table-maintenance_window) | `maintenance_window_id` | `created_by, started_by, ended_by` | High | Y |
 
 ## 4. Shortcuts by Domain
 
@@ -176,7 +173,7 @@ For business revisions that have an approval status, the body, sub-steps, compos
 - **Deviation**: [`deviation`](#table-deviation), [`deviation_action_round`](#table-deviation_action_round), [`deviation_completion_revision`](#table-deviation_completion_revision)
 - **Document**: [`deliverable_document`](#table-deliverable_document), [`deliverable_revision`](#table-deliverable_revision), [`deliverable_section`](#table-deliverable_section)
 - **Report**: [`report_generation`](#table-report_generation)
-- **AI**: [`ai_generation_job`](#table-ai_generation_job), [`ai_generation_result`](#table-ai_generation_result), [`ai_result_item`](#table-ai_result_item), [`ai_sensitive_detection`](#table-ai_sensitive_detection), [`ai_chat_session`](#table-ai_chat_session), [`ai_chat_message`](#table-ai_chat_message), [`ai_chat_citation`](#table-ai_chat_citation)
+- **AI**: [`ai_generation_job`](#table-ai_generation_job), [`ai_generation_result`](#table-ai_generation_result), [`ai_result_item`](#table-ai_result_item), [`ai_sensitive_detection`](#table-ai_sensitive_detection)
 - **Regulation**: [`regulatory_source`](#table-regulatory_source), [`regulatory_clause`](#table-regulatory_clause), [`requirement_regulation`](#table-requirement_regulation), [`library_item_regulation`](#table-library_item_regulation)
 - **Operation**: [`maintenance_window`](#table-maintenance_window)
 
@@ -233,7 +230,7 @@ For business revisions that have an approval status, the body, sub-steps, compos
 
 Manages the organization to which users, groups, and systems belong.
 
-ai_enabled is the organization-level AI usage policy, and a new organization starts with FALSE (OFF). If TRUE, both the AI features (ai_generation_job) and the audit-response bot can be used; if FALSE, all of them are blocked together and AI-related buttons are not shown on screens. There are no separate per-feature switches. After switching to FALSE, no new AI jobs are created, but jobs already PENDING/PROCESSING at the time of the switch are allowed to run to completion. For the audit-response bot, in-progress conversations are ended as AI_DISABLED at the next request after the switch, and answers already being processed are allowed to complete (rule_ai_chat_session_1, rule_ai_chat_message_4).
+ai_enabled is the organization-level AI usage policy, and a new organization starts with FALSE (OFF). If TRUE, both the AI features (ai_generation_job) and the audit-response bot can be used; if FALSE, all of them are blocked together and AI-related buttons are not shown on screens. There are no separate per-feature switches. After switching to FALSE, no new AI jobs are created, but jobs already PENDING/PROCESSING at the time of the switch are allowed to run to completion. For the audit-response bot, questions that arrive after the switch are rejected without being sent to the AI (AI_DISABLED).
 
 The SYSTEM organization is an internal organization that represents the affiliation of the SYSTEM account used for batch/automated processing. It does not own business data and is excluded from customer screens and statistics.
 
@@ -731,7 +728,7 @@ The plaintext password, hash, and input values are not included in electronic_si
 | 119 | Token Hash | `token_hash` | `varchar(64)` | N | N | - | Y | - | Y | Y | Y | N | SHA-256 of the cookie session token as 64 lowercase characters. The raw token is not stored; this hash is not included in responses, exports, or Audit JSON, and Audit=N is kept | `[REDACTED_TOKEN_HASH]` |
 | 120 | Authentication Method | `auth_provider` | `varchar(20)` | N | N | - | Y | - | N | N | N | Y | Login method of this session. SSO / LOCAL. The value of app_user.auth_provider at login time | `SSO` |
 | 121 | Login Time | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Session creation (login) time | `2026-10-23T00:00:00Z` |
-| 122 | Last Activity Time | `last_seen_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | N | Time the last request with this session was processed. Used to determine the idle timeout. Excluded from Audit because it is updated on every request. Chatbot answer-check (polling) and stream keep-alive requests do not update it (rule_ai_chat_message_9) | `2026-10-23T00:25:00Z` |
+| 122 | Last Activity Time | `last_seen_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | N | Time the last request with this session was processed. Used to determine the idle timeout. Excluded from Audit because it is updated on every request. | `2026-10-23T00:25:00Z` |
 | 123 | Expiry Time | `expires_at` | `timestamptz` | N | N | - | Y | - | N | N | N | N | Session expiry time. Excluded from Audit because it may be updated on every request | `2026-10-23T08:00:00Z` |
 | 124 | End Time | `ended_at` | `timestamptz` | N | N | - | N | - | N | Y | N | Y | Session end time. NULL while in progress | `2026-10-23T00:55:00Z` |
 | 125 | End Reason | `end_reason` | `varchar(20)` | N | N | - | N | - | N | N | N | Y | LOGOUT=user logout, IDLE_TIMEOUT=idle time exceeded, EXPIRED=maximum session time expired, FORCED=forced termination due to account deactivation or lock or a login method change, PASSWORD_CHANGED=ended due to a login password change, DUPLICATE_LOGIN=ended due to a new login of the same account. NULL while in progress | `IDLE_TIMEOUT` |
@@ -759,8 +756,6 @@ The plaintext password, hash, and input values are not included in electronic_si
 When a login succeeds, a session row is created and LOGIN is recorded, and when the user logs out, LOGOUT is recorded in the Audit Trail (menu_code=AUTH, session_id=the session_id of this row). For IDLE_TIMEOUT/EXPIRED, where expiry is checked at the next request and the session is ended, no separate audit record is created and ended_at/end_reason of this row serve as the history; if a cleanup batch is added later, sessions ended by the batch are recorded as SYSTEM_PROCESS. FORCED endings are traced through the audit records of the account status or login method change that caused them. When a new login of the same account ends a previous session (DUPLICATE_LOGIN), no separate audit event is created; ended_previous_sessions (the number of in-progress sessions ended) is recorded in new_values of the new LOGIN record, and the actor is the user who logged in.
 
 For looking up in-progress sessions and for forced termination, a conditional index (user_id) WHERE ended_at IS NULL is kept. The idle time limit and the maximum session time are managed as operating settings.
-
-In the transaction that ends a session, the in-progress audit-response chatbot conversations opened with that session are also ended as LOGIN_ENDED (rule_ai_chat_session_2).
 
 [↑ Back to top](#top)
 
@@ -999,7 +994,7 @@ LOGIN_FAILED is an event in which the platform rejected a login. For SSO, it is 
 
 menu_code=SYSTEM_PROCESS is used for all records left by non-human actors (actor_type=SYSTEM/BATCH). This covers the initial data seed, scheduled batches, scan status transitions by the file scan Worker, automatic linking based on file link requests (file_link_request), and automatic retries. In this case, the business area is identified by target_table_name/target_record_id, and the original screen the user started from is traced through the user audit record for the same target (e.g., the upload completion record). SYSTEM_PROCESS is not used for changes performed by users on screen (USER) or for ANONYMOUS events (ck_audit_trail_10).
 
-Area mapping (for USER/ANONYMOUS actions; SYSTEM/BATCH actions use SYSTEM_PROCESS): accounts, groups, and permissions (app_user, role, user_role, user_group, user_group_member, group_role, access_permission_grant, inventory_role_grant), organization, invitation email links (email_link_token, purpose=INVITATION), login password reset email links sent by an administrator (email_link_token, purpose=LOGIN_PASSWORD_RESET) and maintenance mode history (maintenance_window) are recorded as ACCOUNTS; user_signature_credential, login_session, signature password reset email links (email_link_token, purpose=SIGNATURE_PASSWORD_RESET), login password reset email links requested by the users themselves (email_link_token, purpose=LOGIN_PASSWORD_RESET) and login/signature authentication events as AUTH; system_asset/system_asset_revision as INVENTORY; library_item/validation_category/regulatory_source/regulatory_clause/library_item_regulation as LIBRARY; and validation_project/project_system_baseline/project_member/project_activity/project_party/project_activity_assignment/project_closure_request/project_workflow_config and the activity master (validation_activity/activity_dependency) as PROJECT. Business items and documents use the corresponding activity code (VP/VA/QIA/URS/FDS_GROUP/FRA/DQ/IQ/OQ/PQ/VSR); requirement_regulation is URS, and fds_spec/dds_spec are FDS_GROUP. Approval workflow (workflow_instance/workflow_step/workflow_step_assignee/approval_action) follows the area code of the business subject to approval (INVENTORY for inventory, PROJECT for project closure requests). Deviations (deviation/deviation_action_round/deviation_completion_revision) use the IQ/OQ/PQ of the original execution; evidence (evidence_link) and files (file_asset/file_link_request) use the code of the linked business target (LIBRARY for uploads outside a project); upload completion records (file_scan_job), made before a link target is set, use PROJECT if file_scan_job.project_id is present and LIBRARY if it is not (uploads outside a project, such as regulation originals); and traceability_link uses the code of the screen where the link was saved (DASHBOARD for the RTM screen). deliverable_document/deliverable_revision/deliverable_section use the corresponding activity code; report_generation uses the activity code of the target deliverable if DELIVERABLE (VP for a VP PDF), the IQ/OQ/PQ of the deviation's original execution if DEVIATION, or AUDIT_TRAIL if AUDIT_TRAIL; AI jobs, results, and detections (ai_generation_job/ai_generation_result/ai_result_item/ai_sensitive_detection) use the activity code of the business for which content is generated; and the audit-response chatbot (ai_chat_session/ai_chat_message/ai_chat_citation) and the detection rows of chatbot questions (ai_sensitive_detection rows with chat_message_id) use PROJECT. electronic_signature follows the area code of the signature target (target_table_name) (e.g., PROJECT for approval route application, INVENTORY for inventory, and the IQ/OQ/PQ of the original execution for deviation completion/closure). Audit trail record view/export is AUDIT_TRAIL.
+Area mapping (for USER/ANONYMOUS actions; SYSTEM/BATCH actions use SYSTEM_PROCESS): accounts, groups, and permissions (app_user, role, user_role, user_group, user_group_member, group_role, access_permission_grant, inventory_role_grant), organization, invitation email links (email_link_token, purpose=INVITATION), login password reset email links sent by an administrator (email_link_token, purpose=LOGIN_PASSWORD_RESET) and maintenance mode history (maintenance_window) are recorded as ACCOUNTS; user_signature_credential, login_session, signature password reset email links (email_link_token, purpose=SIGNATURE_PASSWORD_RESET), login password reset email links requested by the users themselves (email_link_token, purpose=LOGIN_PASSWORD_RESET) and login/signature authentication events as AUTH; system_asset/system_asset_revision as INVENTORY; library_item/validation_category/regulatory_source/regulatory_clause/library_item_regulation as LIBRARY; and validation_project/project_system_baseline/project_member/project_activity/project_party/project_activity_assignment/project_closure_request/project_workflow_config and the activity master (validation_activity/activity_dependency) as PROJECT. Business items and documents use the corresponding activity code (VP/VA/QIA/URS/FDS_GROUP/FRA/DQ/IQ/OQ/PQ/VSR); requirement_regulation is URS, and fds_spec/dds_spec are FDS_GROUP. Approval workflow (workflow_instance/workflow_step/workflow_step_assignee/approval_action) follows the area code of the business subject to approval (INVENTORY for inventory, PROJECT for project closure requests). Deviations (deviation/deviation_action_round/deviation_completion_revision) use the IQ/OQ/PQ of the original execution; evidence (evidence_link) and files (file_asset/file_link_request) use the code of the linked business target (LIBRARY for uploads outside a project); upload completion records (file_scan_job), made before a link target is set, use PROJECT if file_scan_job.project_id is present and LIBRARY if it is not (uploads outside a project, such as regulation originals); and traceability_link uses the code of the screen where the link was saved (DASHBOARD for the RTM screen). deliverable_document/deliverable_revision/deliverable_section use the corresponding activity code; report_generation uses the activity code of the target deliverable if DELIVERABLE (VP for a VP PDF), the IQ/OQ/PQ of the deviation's original execution if DEVIATION, or AUDIT_TRAIL if AUDIT_TRAIL; and AI jobs, results, and detections (ai_generation_job/ai_generation_result/ai_result_item/ai_sensitive_detection) use the activity code of the business for which content is generated. electronic_signature follows the area code of the signature target (target_table_name) (e.g., PROJECT for approval route application, INVENTORY for inventory, and the IQ/OQ/PQ of the original execution for deviation completion/closure). Audit trail record view/export is AUDIT_TRAIL.
 
 Events related to the electronic signature password are recorded with user_signature_credential as the target table and the corresponding credential_id as the target record, and the hash and plaintext are not included in old_values/new_values.
 
@@ -4748,7 +4743,7 @@ Body, sections, versions and document approval status are stored in deliverable_
 |---|---|---|---|
 | `rule_ai_generation_job_1` | Business validation | `target_entity_id` | New items of ITEM_GENERATION allow a NULL target_entity_id before being applied. DOCUMENT_GENERATION is linked to the corresponding document revision. Because the VP keeps its original sections in vp_section, a VP request is linked to the VP revision (VP_PLAN, vp_plan.vp_id). TRANSLATION is linked to the document revision to translate (DELIVERABLE_REVISION or VP_PLAN), and EVALUATION to the QIA process to evaluate (QIA_PROCESS). |
 | `rule_ai_generation_job_2` | Business validation | - | Generation completion does not mean approval of business items or document approval. After selection and application, the regular edit/approval procedure is followed. |
-| `rule_ai_generation_job_3` | Business validation | `project_id, requested_by` | At job creation, organization.ai_enabled of the reference organization for the determination must be TRUE. The reference organization is the organization to which the project's system belongs if project_id is present, and otherwise the requester's organization. Because the SYSTEM account belongs to the SYSTEM organization (ai_enabled=FALSE), it cannot request AI jobs without a project_id. If FALSE, no PENDING row is created and the generation is rejected. Audit-response bot queries follow the same setting: the question is rejected on the server without being stored, and the in-progress conversation is ended as AI_DISABLED (rule_ai_chat_session_1). When ai_enabled is switched to FALSE, jobs that are already PENDING/PROCESSING are allowed to run to completion. |
+| `rule_ai_generation_job_3` | Business validation | `project_id, requested_by` | At job creation, organization.ai_enabled of the reference organization for the determination must be TRUE. The reference organization is the organization to which the project's system belongs if project_id is present, and otherwise the requester's organization. Because the SYSTEM account belongs to the SYSTEM organization (ai_enabled=FALSE), it cannot request AI jobs without a project_id. If FALSE, no PENDING row is created and the generation is rejected. Audit-response bot questions follow the same setting: if FALSE, the question is rejected on the server without being sent to the AI (AI_DISABLED). When ai_enabled is switched to FALSE, jobs that are already PENDING/PROCESSING are allowed to run to completion. |
 | `rule_ai_generation_job_4` | Business validation | `generation_status, prompt_version, masked_response` | Before data is sent to the AI service, the sensitive-information detection result for the outbound data (ai_sensitive_detection) must be stored; if it cannot be stored, the data is not sent. WAS→AI sending happens once per job; per-section/per-item generation and retries are handled inside the AI service, and only the final result or failure is recorded. When COMPLETED, prompt_version and masked_response are stored. |
 | `ck_ai_generation_job_type` | CHECK | `job_type` | CHECK (job_type IN ('ITEM_GENERATION','DOCUMENT_GENERATION','TRANSLATION','EVALUATION')) |
 | `ck_ai_generation_job_target_type` | CHECK | `target_entity_type` | CHECK (target_entity_type IN ('REQUIREMENT','FRA_ITEM','IQ_ITEM','OQ_ITEM','PQ_ITEM','DELIVERABLE_REVISION','VP_PLAN','QIA_PROCESS')) |
@@ -4857,9 +4852,9 @@ This is a bundle of AI results. Per-item selection and application are based on 
 
 | Item | Definition |
 |---|---|
-| Description | Number of detections per type of the sensitive information masked in an AI generation job or an audit-response chatbot question before it is sent to the AI service |
+| Description | Number of detections per type of the sensitive information masked in an AI generation job before it is sent to the AI service |
 | Primary Key | `detection_id` |
-| Main References (FK) | `ai_job_id, chat_message_id, created_by` |
+| Main References (FK) | `ai_job_id, created_by` |
 | GxP Criticality | High |
 | Audit Target | Y |
 | Retention / Deletion | Retained for the auditable period |
@@ -4871,216 +4866,27 @@ This is a bundle of AI results. Per-item selection and application are based on 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
 | 1293 | Detection ID | `detection_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Detection result row identifier | `00000000-0000-0000-0000-000000000001` |
-| 1294 | AI Job ID | `ai_job_id` | `uuid` | N | Y | `ai_generation_job.ai_job_id` | N | - | N | Y | N | Y | AI generation job that sent the checked data. NULL for a chatbot question (ck_ai_sensitive_detection_source) | `00000000-0000-0000-0000-000000000001` |
-| 1295 | Chatbot Question Message ID | `chat_message_id` | `uuid` | N | Y | `ai_chat_message.chat_message_id` | N | - | N | Y | N | Y | Audit-response chatbot question (sender_type=USER row) that sent the checked data. NULL for an AI generation job (ck_ai_sensitive_detection_source) | - |
-| 1296 | Detection Type | `detection_type` | `varchar(50)` | N | N | - | Y | - | N | Y | N | Y | Values in use (a reference list, not restricted by a CHECK): EMAIL (email), PHONE (phone number), RRN (resident registration number), ORGANIZATION (organization name such as customer, plant, or lab), PERSON (person name). Added to the list when detection items increase | `EMAIL` |
-| 1297 | Detected Count | `detected_count` | `integer` | N | N | - | Y | - | N | N | N | Y | Number of detections of the type. A checked type is recorded even with 0 detections | `2` |
-| 1298 | Detection Rule Version | `detector_version` | `varchar(100)` | N | N | - | Y | - | N | N | N | Y | Version of the rules used for detection and masking. A different rule set is not deployed under the same version name | `MASK_RULE_v1` |
-| 1299 | Detected At | `detected_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | Y | N | Y | Time the detection was performed | `2026-10-16T01:00:00Z` |
-| 1300 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Created At | `2026-10-16T01:00:00Z` |
-| 1301 | Created By ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Creating user. For automated/batch processing, the user_id of the SYSTEM account is stored | `00000000-0000-0000-0000-000000000001` |
+| 1294 | AI Job ID | `ai_job_id` | `uuid` | N | Y | `ai_generation_job.ai_job_id` | Y | - | N | Y | N | Y | AI generation job that sent the checked data | `00000000-0000-0000-0000-000000000001` |
+| 1295 | Detection Type | `detection_type` | `varchar(50)` | N | N | - | Y | - | N | Y | N | Y | Values in use (a reference list, not restricted by a CHECK): EMAIL (email), PHONE (phone number), RRN (resident registration number), ORGANIZATION (organization name such as customer, plant, or lab), PERSON (person name). Added to the list when detection items increase | `EMAIL` |
+| 1296 | Detected Count | `detected_count` | `integer` | N | N | - | Y | - | N | N | N | Y | Number of detections of the type. A checked type is recorded even with 0 detections | `2` |
+| 1297 | Detection Rule Version | `detector_version` | `varchar(100)` | N | N | - | Y | - | N | N | N | Y | Version of the rules used for detection and masking. A different rule set is not deployed under the same version name | `MASK_RULE_v1` |
+| 1298 | Detected At | `detected_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | Y | N | Y | Time the detection was performed | `2026-10-16T01:00:00Z` |
+| 1299 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Created At | `2026-10-16T01:00:00Z` |
+| 1300 | Created By ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Creating user. For automated/batch processing, the user_id of the SYSTEM account is stored | `00000000-0000-0000-0000-000000000001` |
 
 #### Constraints
 
 | Constraint | Type | Columns | Condition / Rule |
 |---|---|---|---|
 | `uq_ai_sensitive_detection_type` | UNIQUE | `ai_job_id, detection_type` | UNIQUE (ai_job_id, detection_type) |
-| `uq_ai_sensitive_detection_chat_type` | UNIQUE | `chat_message_id, detection_type` | UNIQUE (chat_message_id, detection_type) |
-| `ck_ai_sensitive_detection_source` | CHECK | `ai_job_id, chat_message_id` | CHECK ((ai_job_id IS NOT NULL AND chat_message_id IS NULL) OR (ai_job_id IS NULL AND chat_message_id IS NOT NULL)) |
 | `ck_ai_sensitive_detection_count` | CHECK | `detected_count` | CHECK (detected_count >= 0) |
 | `rule_ai_sensitive_detection_1` | Business validation | - | The actual detected values (email addresses, names, etc.) and the mapping table for unmasking are not stored; only the number per type is stored. |
-| `rule_ai_sensitive_detection_2` | Business validation | `ai_job_id, chat_message_id, detection_type, detected_count` | A checked type is recorded as 1 row even with 0 detections. For an AI generation job, storing is finished before the data is sent to the AI service; if it cannot be stored, the data is not sent (rule_ai_generation_job_4). For the audit-response chatbot, the counts by type for the data sent to the AI during one question are collected and stored in the same transaction when that question's answer row is stored or closed (rule_ai_chat_message_3). chat_message_id must be a sender_type=USER row. |
+| `rule_ai_sensitive_detection_2` | Business validation | `ai_job_id, detection_type, detected_count` | A checked type is recorded as 1 row even with 0 detections. Storing is finished before the data is sent to the AI service; if it cannot be stored, the data is not sent (rule_ai_generation_job_4). |
 | `rule_ai_sensitive_detection_3` | Business validation | - | Rows are only added and are not updated or deleted. |
 
 #### Business Rules
 
 Data that an AI generation job sends to the AI service (system and project information, deliverables from previous stages) has its sensitive information masked before it is sent, and the result is recorded as 1 row per job × type. Because WAS→AI sending happens once per job, (ai_job_id, detection_type) is unique. Per-section/per-item generation and retries are handled inside the AI service and do not create separate detection rows. If the sending structure changes so that a job sends more than once, a sending sequence column is added. Uploaded files are not used as AI input in the current scope.
-
-For the audit-response chatbot, the previous answers of the same conversation and the lookup responses that the AI service fetched with that question's lookup token are masked before they are sent. The user's question is not masked (rule_ai_chat_message_3). The numbers masked during one question are summed by type and recorded as 1 row per question (sender_type=USER message) × type, so (chat_message_id, detection_type) is unique. Questions that were not sent to the AI (such as questions blocked first by the server) have no detection rows.
-
-[↑ Back to top](#top)
-
----
-
-<a id="table-ai_chat_session"></a>
-### 80. AI Audit-Response Chatbot Conversation (`ai_chat_session`)
-
-| Item | Definition |
-|---|---|
-| Description | One AI audit-response chatbot conversation that a user opened in one project, and its end history |
-| Primary Key | `chat_session_id` |
-| Main References (FK) | `project_id, user_id, login_session_id, created_by, updated_by` |
-| GxP Criticality | High |
-| Audit Target | Y |
-| Retention / Deletion | Retained for the auditable period. Rows are not physically deleted and are ended with ended_at |
-
-#### Column Definitions
-
-> `NN`: Not Null · `UQ`: Unique · `IDX`: Index · `Sensitive`: personal / sensitive information
-
-| No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
-|---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 1302 | Conversation ID | `chat_session_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Chatbot conversation identifier. Only the previous messages of the same conversation are sent to the AI service (rule_ai_chat_message_3) | `00000000-0000-0000-0000-000000000001` |
-| 1303 | Project ID | `project_id` | `uuid` | N | Y | `validation_project.project_id` | Y | - | N | Y | N | Y | Project in which the conversation was opened. The lookup and answer scope is limited to this project and its system (validation_project.system_id) | `00000000-0000-0000-0000-000000000001` |
-| 1304 | User ID | `user_id` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | User who opened the conversation. The conversation and its history are shown only to this user | `00000000-0000-0000-0000-000000000001` |
-| 1305 | Login Session ID | `login_session_id` | `uuid` | N | Y | `login_session.session_id` | Y | - | N | Y | N | Y | Login session in which the conversation was opened. The user_id of that session must equal the user_id of this row. When this login ends, the conversation also ends (rule_ai_chat_session_2) | `00000000-0000-0000-0000-000000000001` |
-| 1306 | End Time | `ended_at` | `timestamptz` | N | N | - | N | - | N | Y | N | Y | Conversation end time. NULL while in progress | `2026-11-12T01:30:00Z` |
-| 1307 | End Reason | `end_reason` | `varchar(20)` | N | N | - | N | - | N | N | N | Y | USER_CLOSED=the user closed the chat, LOGIN_ENDED=the login session ended (logout, idle timeout, maximum session time expired, forced termination, password change, duplicate login), ACCESS_REVOKED=view permission on the project was lost or the project was deleted, AI_DISABLED=AI features of the organization were turned off. NULL while in progress | `USER_CLOSED` |
-| 1308 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Conversation start time | `2026-11-12T01:00:00Z` |
-| 1309 | Created By ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | User who opened the conversation. Equal to user_id (ck_ai_chat_session_creator) | `00000000-0000-0000-0000-000000000001` |
-| 1310 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Updated At | `2026-11-12T01:30:00Z` |
-| 1311 | Updated By ID | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | User of the request that ended the conversation (the user who closed the chat or logged out, an administrator who deactivated the account, etc.). If a cleanup batch ends it, the user_id of the SYSTEM account is stored | `00000000-0000-0000-0000-000000000001` |
-
-#### Constraints
-
-| Constraint | Type | Columns | Condition / Rule |
-|---|---|---|---|
-| `uq_ai_chat_session_open` | UNIQUE | `user_id, project_id, ended_at` | UNIQUE (user_id, project_id) WHERE ended_at IS NULL |
-| `ck_ai_chat_session_end_state` | CHECK | `ended_at, end_reason` | CHECK ((ended_at IS NULL) = (end_reason IS NULL)) |
-| `ck_ai_chat_session_end_reason` | CHECK | `end_reason` | CHECK (end_reason IS NULL OR end_reason IN ('USER_CLOSED','LOGIN_ENDED','ACCESS_REVOKED','AI_DISABLED')) |
-| `ck_ai_chat_session_time` | CHECK | `created_at, ended_at` | CHECK (ended_at IS NULL OR ended_at >= created_at) |
-| `ck_ai_chat_session_creator` | CHECK | `user_id, created_by` | CHECK (created_by = user_id) |
-| `rule_ai_chat_session_1` | Business validation | `user_id, login_session_id, project_id, ended_at, end_reason` | For each request, the server checks the items below in order. Requests on an existing conversation (question, answer check, close) check ①–⑤; opening a conversation (including resuming it) checks ③–⑤ and is then handled by rule_ai_chat_session_3. ① The requesting user must equal user_id; otherwise only the request is rejected and the conversation is not changed. ② The conversation must be in progress (ended_at IS NULL), login_session_id must equal the request's login session, and project_id must equal the requested project. ③ The login session must be in progress (rule_login_session_3). ④ The project must not be deleted (deleted_at IS NULL) and the user must have view permission on that project (effective permission of access_permission_grant). ⑤ ai_enabled of the reference organization (the same reference as rule_ai_generation_job_3) must be TRUE. If ④ or ⑤ fails, the request is rejected, the in-progress conversation that the user opened in that project is ended as ACCESS_REVOKED or AI_DISABLED, and if the request was a question, the question is not stored. The project's in-progress/closed status is not restricted. |
-| `rule_ai_chat_session_2` | Business validation | `login_session_id, ended_at, end_reason` | In the transaction that ends a login_session (LOGOUT, IDLE_TIMEOUT, EXPIRED, FORCED, PASSWORD_CHANGED, DUPLICATE_LOGIN), the in-progress conversations opened with that login are ended together as LOGIN_ENDED, and ended_at equals login_session.ended_at. |
-| `rule_ai_chat_session_3` | Business validation | `user_id, project_id, login_session_id` | Opening a conversation is processed after locking the request's login_session row. The login session must be in progress and its user_id must equal the requesting user. If the in-progress conversation of the same user and project belongs to the current login, that conversation and its history are shown so the conversation can continue. If a conversation of a previous login remains (normally already ended by rule_ai_chat_session_2), it is ended as LOGIN_ENDED with that login's ended_at (or the current time if none), and then a new conversation is created. Concurrent open requests are serialized by the lock so that only one conversation is created. |
-| `rule_ai_chat_session_4` | Business validation | `ended_at` | An ended conversation is not reopened, and no new questions are stored in it. The screen shows only the requesting user's in-progress conversation and does not show other users' conversations or the history of ended conversations. A screen for viewing past conversations is not in the current scope. |
-| `rule_ai_chat_session_5` | Business validation | - | The start of a conversation is recorded in the Audit Trail (menu_code=PROJECT) as CREATE, and the end of a conversation as UPDATE regardless of the end reason. The actor is the user of the request that ended it; if a cleanup batch ends it, it is recorded as SYSTEM_PROCESS. |
-
-#### Business Rules
-
-There is at most one in-progress conversation per user and project. A conversation is bound to the login session; after the chat is closed or the login ends, reconnecting starts a new conversation and the previous history is not shown. To end conversations together with the login, a conditional index (login_session_id) WHERE ended_at IS NULL is kept.
-
-[↑ Back to top](#top)
-
----
-
-<a id="table-ai_chat_message"></a>
-### 81. AI Audit-Response Chatbot Message (`ai_chat_message`)
-
-| Item | Definition |
-|---|---|
-| Description | One user question or one chatbot answer in a chatbot conversation |
-| Primary Key | `chat_message_id` |
-| Main References (FK) | `chat_session_id, question_message_id, created_by` |
-| GxP Criticality | High |
-| Audit Target | Y |
-| Retention / Deletion | Retained for the auditable period. Rows are not updated or deleted |
-
-#### Column Definitions
-
-> `NN`: Not Null · `UQ`: Unique · `IDX`: Index · `Sensitive`: personal / sensitive information
-
-| No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
-|---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 1312 | Message ID | `chat_message_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Message identifier | `00000000-0000-0000-0000-000000000001` |
-| 1313 | Conversation ID | `chat_session_id` | `uuid` | N | Y | `ai_chat_session.chat_session_id` | Y | - | N | Y | N | Y | Conversation to which the message belongs | `00000000-0000-0000-0000-000000000001` |
-| 1314 | Message Number | `message_number` | `integer` | N | N | - | Y | - | N | N | N | Y | Increases from 1 within the conversation. Issued after locking the conversation row | `1` |
-| 1315 | Sender Type | `sender_type` | `varchar(10)` | N | N | - | Y | - | N | N | N | Y | USER=user question, BOT=chatbot answer | `USER` |
-| 1316 | Question Message ID | `question_message_id` | `uuid` | N | Y | `ai_chat_message.chat_message_id` | N | - | Y | Y | N | Y | Required on BOT rows: the USER row of the same conversation that this answer responds to. One question has one answer. NULL on USER rows | `00000000-0000-0000-0000-000000000001` |
-| 1317 | Content | `content` | `text` | N | N | - | Y | - | N | N | Y | N | USER: the text the user entered. BOT: the answer or guidance message shown on screen; an AI answer is stored with customer-name and person-name tokens restored to their original values (email, phone number, and resident registration number tokens are not restored; the masked original is masked_response). Classified as sensitive because it may contain personal information, and not included in Audit JSON | `Tell me the result of test OQ-003` |
-| 1318 | Response Type | `response_type` | `varchar(20)` | N | N | - | N | - | N | N | N | Y | BOT only: ANSWER=answer with evidence, REFUSED=guidance for an inappropriate request (profanity, discriminatory or hateful expressions, sensitive-information lookup, permission bypass, etc.), OUT_OF_SCOPE=guidance on the supported question scope, NEED_MORE_INFO=request for more information when evidence is insufficient or the question is unclear, FAILED=processing failure. NULL on USER rows | `ANSWER` |
-| 1319 | Response Decided By | `response_source` | `varchar(10)` | N | N | - | N | - | N | N | N | Y | BOT only: AI=answered with the result of the AI service's response, SERVER=decided by the server without using the AI response (blocked before calling the AI, call failure, replacement after a failed evidence check). NULL on USER rows | `AI` |
-| 1320 | AI Model Name | `model_name` | `varchar(100)` | N | N | - | N | - | N | N | N | Y | Identifier of the model used when the AI service responded. Same rule as ai_generation_job.model_name (pinned version name including the date; NULL if not confirmed) | - |
-| 1321 | Prompt Version | `prompt_version` | `varchar(100)` | N | N | - | N | - | N | N | N | Y | Prompt template version used when the AI service responded (an item of the WAS↔AI contract). Required if an AI response was received. A different prompt is not deployed under the same version name | `AUDIT_CHAT_v1` |
-| 1322 | Masked Response Original | `masked_response` | `text` | N | N | - | N | - | N | N | Y | N | Keeps the original response returned by the AI service (including its evidence list) in its masked state. Required if an AI response was received, and also kept for answers the server replaced with other text (rule_ai_chat_message_5). The mapping table for unmasking is not stored. Which value to treat as the original in an audit (this value or content) is pending a decision, as for ai_generation_job.masked_response | - |
-| 1323 | Sent Evidence List | `sent_source_refs` | `jsonb` | N | N | - | N | - | N | N | N | Y | BOT only: business rows that the WAS lookup APIs returned to the AI with this question's lookup token. An array of [{entity_type,entity_id,version,revision_number}] whose values use the same format as cited_entity_type, cited_entity_id, cited_version and cited_revision_number of ai_chat_citation. Required if the question was sent to the AI, and an empty array if the AI made no lookup or the lookups found nothing. NULL if the question was not sent to the AI; may be NULL on rows closed as NO_RESPONSE after a server failure following the send. It is the basis of the evidence check (rule_ai_chat_citation_2) | `[{"entity_type":"OQ_EXECUTION","entity_id":"00000000-0000-0000-0000-000000000001","version":"1-1","revision_number":1}]` |
-| 1324 | Error Code | `error_code` | `varchar(50)` | N | N | - | N | - | N | N | N | Y | Required if FAILED, otherwise NULL. Examples: AI_ERROR=AI call error, LLM_TIMEOUT=response time exceeded, STREAM_INTERRUPTED=cut off while receiving the answer, NO_RESPONSE=response time limit exceeded without an answer, CITATION_INVALID=evidence check failed, MASKING_FAILED=question not sent because masking failed | `LLM_TIMEOUT` |
-| 1325 | Error Message | `error_message` | `text` | N | N | - | N | - | N | N | N | Y | Detailed FAILED message. Secrets and sensitive information are not included | `Model response timed out` |
-| 1326 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Time stored | `2026-11-12T01:00:00Z` |
-| 1327 | Created By ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Conversation user (the same on BOT rows). For FAILED rows closed by a cleanup batch, the user_id of the SYSTEM account is stored | `00000000-0000-0000-0000-000000000001` |
-
-#### Constraints
-
-| Constraint | Type | Columns | Condition / Rule |
-|---|---|---|---|
-| `uq_ai_chat_message_number` | UNIQUE | `chat_session_id, message_number` | UNIQUE (chat_session_id, message_number) |
-| `uq_ai_chat_message_answer` | UNIQUE | `question_message_id` | UNIQUE (question_message_id) |
-| `ck_ai_chat_message_number` | CHECK | `message_number` | CHECK (message_number >= 1) |
-| `ck_ai_chat_message_sender` | CHECK | `sender_type` | CHECK (sender_type IN ('USER','BOT')) |
-| `ck_ai_chat_message_response_type` | CHECK | `response_type` | CHECK (response_type IS NULL OR response_type IN ('ANSWER','REFUSED','OUT_OF_SCOPE','NEED_MORE_INFO','FAILED')) |
-| `ck_ai_chat_message_source` | CHECK | `response_source` | CHECK (response_source IS NULL OR response_source IN ('AI','SERVER')) |
-| `ck_ai_chat_message_fields` | CHECK | `sender_type, question_message_id, response_type, response_source, model_name, prompt_version, masked_response, sent_source_refs, error_code, error_message` | CHECK ((sender_type = 'USER' AND question_message_id IS NULL AND response_type IS NULL AND response_source IS NULL AND model_name IS NULL AND prompt_version IS NULL AND masked_response IS NULL AND sent_source_refs IS NULL AND error_code IS NULL AND error_message IS NULL) OR (sender_type = 'BOT' AND question_message_id IS NOT NULL AND response_type IS NOT NULL AND response_source IS NOT NULL)) |
-| `ck_ai_chat_message_failed` | CHECK | `response_type, error_code, error_message` | CHECK (response_type IS NULL OR ((response_type = 'FAILED') = (error_code IS NOT NULL) AND (response_type = 'FAILED' OR error_message IS NULL))) |
-| `ck_ai_chat_message_ai_response` | CHECK | `response_source, model_name, prompt_version, masked_response, sent_source_refs` | CHECK ((prompt_version IS NULL) = (masked_response IS NULL) AND (model_name IS NULL OR prompt_version IS NOT NULL) AND (prompt_version IS NULL OR sent_source_refs IS NOT NULL) AND (response_source IS NULL OR response_source <> 'AI' OR prompt_version IS NOT NULL)) |
-| `ck_ai_chat_message_answer_source` | CHECK | `response_type, response_source` | CHECK (response_type IS NULL OR ((response_type <> 'ANSWER' OR response_source = 'AI') AND (response_type <> 'FAILED' OR response_source = 'SERVER'))) |
-| `rule_ai_chat_message_1` | Business validation | `question_message_id` | question_message_id must be a USER row of the same conversation (chat_session_id). |
-| `rule_ai_chat_message_2` | Business validation | `chat_session_id, message_number, sender_type` | A question is stored in a transaction that locks the conversation row, after checking rule_ai_chat_session_1. If there is a question that has passed the response time limit without an answer, it is first closed according to rule_ai_chat_message_6; if a question is still waiting for an answer, the new question is rejected. If it passes, message_number is issued and the USER row is stored. The lock is not held during the AI call. |
-| `rule_ai_chat_message_3` | Business validation | `response_type, response_source` | WAS→AI sending of the question happens once per question; retries are handled inside the AI service and only the final result or failure is recorded. WAS sends the question and the previous messages of the same conversation together with a lookup token that is valid only for that question, and the AI service fetches the evidence data it needs for the answer by calling the WAS lookup APIs with this token (rule_ai_chat_message_7). On every lookup, the lookup API checks again the asking user's login session and menu and project permissions, and returns only data of the conversation's project and its system. Deleted rows are not returned, disposed items are returned with their usage status, and for revision-controlled targets the latest working revision (is_current_version) is returned with its approval status (including revisions not yet approved). Only rows that satisfy rule_ai_chat_citation_3 can be stored as evidence. Messages of other conversations are not sent. The content of uploaded files (FDS/DDS originals, VA attachments, evidence, etc.) is not sent in the current scope; only the registered information of the business row is sent. The rows that the lookup APIs returned to the AI are recorded in sent_source_refs of the answer row. The user's question is sent as entered without masking, so personal information written in the question is passed on as is. Previous answers of the same conversation are sent with customer names and person names masked again, and lookup responses are sent with customer names, person names, email addresses, phone numbers, and resident registration numbers masked (except ID and date/time values). Data that cannot be masked is not sent, and if the question could not be sent, it is closed as FAILED (SERVER, error_code=MASKING_FAILED). The numbers of values masked during one question are recorded in ai_sensitive_detection (chat_message_id=this question) (rule_ai_sensitive_detection_2). A question that the server judges to be an inappropriate request before calling the AI is not sent to the AI, and a REFUSED (SERVER) answer is stored. |
-| `rule_ai_chat_message_4` | Business validation | `question_message_id, sender_type` | An answer is stored as the BOT row together with its citations (ai_chat_citation) in a transaction that locks the conversation row again. If the question was stored before the conversation ended, the answer row is stored even if the conversation has ended since. Even if the organization's AI features are turned off, answers already being processed are allowed to complete (rule_ai_generation_job_3). |
-| `rule_ai_chat_message_5` | Business validation | `response_type, response_source, masked_response` | An ANSWER must have at least 1 citation. If the AI answers without evidence, the AI text is not shown and NEED_MORE_INFO (SERVER) is stored. If any citation fails the rule_ai_chat_citation_2 or rule_ai_chat_citation_3 check, the AI text is not shown and FAILED (SERVER, error_code=CITATION_INVALID) is stored. In both cases the AI response is kept in masked_response. |
-| `rule_ai_chat_message_6` | Business validation | `response_type, error_code, created_by` | AI call errors and response timeouts are closed with a FAILED answer row. A question that has passed the response time limit without an answer because of a server failure or similar is closed as FAILED (SERVER, error_code=NO_RESPONSE) by the next request on that conversation (created_by=conversation user) or by a cleanup batch (created_by=SYSTEM account); an AI response arriving after the closure is not stored (uq_ai_chat_message_answer). If the answer is received in parts (streaming), only the completed final answer is stored, and if reception is cut off, FAILED (error_code=STREAM_INTERRUPTED) is stored. |
-| `rule_ai_chat_message_7` | Business validation | `chat_session_id` | The lookup token is valid only for one question and is not shared with other users or conversations. It is revoked when the answer stream ends, is cut off, or fails, and is revoked immediately if the asking user's session becomes invalid (logout, expiry, lock, etc.) during a lookup. The number of concurrent and cumulative lookups for one question has an upper limit (an operating setting). The AI service does not store conversation content and receives the previous messages of the same conversation again with each question. For each question, the evidence list returned to the AI, the detection counts, and the unmasking information are kept until that question's answer row is stored or closed, and the unmasking information is not stored in the DB. The message rows in the DB are preserved as audit records. |
-| `rule_ai_chat_message_8` | Business validation | `content, masked_response` | Rows are only added and are not updated or deleted. When a row is stored, CREATE is recorded in the Audit Trail (menu_code=PROJECT; SYSTEM_PROCESS if stored by a cleanup batch), and the conversation content (content, masked_response) is not included in Audit JSON (Audit=N). |
-| `rule_ai_chat_message_9` | Business validation | - | Answer-check (polling) and stream keep-alive requests do not update login_session.last_seen_at. Only requests the user makes directly (open conversation, question, close) count as activity. |
-
-#### Business Rules
-
-One answer is stored for each question, and no new question is accepted while a question is waiting for an answer. REFUSED, OUT_OF_SCOPE, and server-decided NEED_MORE_INFO and FAILED show guidance messages managed in the server settings, and the message shown is stored in content. The response time limit is managed as an operating setting.
-
-[↑ Back to top](#top)
-
----
-
-<a id="table-ai_chat_citation"></a>
-### 82. AI Audit-Response Chatbot Answer Citation (`ai_chat_citation`)
-
-| Item | Definition |
-|---|---|
-| Description | Revision, version and location of the business records that a chatbot answer cited as evidence |
-| Primary Key | `chat_citation_id` |
-| Main References (FK) | `chat_message_id, created_by` |
-| GxP Criticality | High |
-| Audit Target | Y |
-| Retention / Deletion | Retained for the auditable period. Rows are not updated or deleted |
-
-#### Column Definitions
-
-> `NN`: Not Null · `UQ`: Unique · `IDX`: Index · `Sensitive`: personal / sensitive information
-
-| No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
-|---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 1328 | Citation ID | `chat_citation_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Answer citation identifier | `00000000-0000-0000-0000-000000000001` |
-| 1329 | Answer Message ID | `chat_message_id` | `uuid` | N | Y | `ai_chat_message.chat_message_id` | Y | - | N | Y | N | Y | Answer that carries the citation (sender_type=BOT, response_type=ANSWER row) | `00000000-0000-0000-0000-000000000001` |
-| 1330 | Display Order | `citation_order` | `integer` | N | N | - | Y | - | N | N | N | Y | Display order of the citation within the answer. From 1 | `1` |
-| 1331 | Cited Entity Type | `cited_entity_type` | `varchar(50)` | N | N | - | Y | - | N | Y | N | Y | Type of the business record cited as evidence. The allowed types and the rows that can be used as evidence follow the table in the business rules | `DELIVERABLE_REVISION` |
-| 1332 | Cited Entity ID | `cited_entity_id` | `uuid` | N | N | - | Y | - | N | Y | N | Y | PK of a specific row of the target type table (the revision row PK for revision-managed targets). A polymorphic reference, so not an actual FK | `00000000-0000-0000-0000-000000000001` |
-| 1333 | Cited Version | `cited_version` | `varchar(100)` | N | N | - | N | - | N | N | N | Y | Version of the target at the time of citation. Uses the same format as the approval target version (the target_version format per scope in the workflow_instance business rules); the value per type follows the table in the business rules. NULL only for VALIDATION_PROJECT (ck_ai_chat_citation_version) | `v1.0` |
-| 1334 | Cited Revision Number | `cited_revision_number` | `integer` | N | N | - | N | - | N | N | N | Y | Revision number of the target at the time of citation. The value per type follows the table in the business rules; NULL only for VALIDATION_PROJECT (ck_ai_chat_citation_version) | `2` |
-| 1335 | Cited Location | `cited_location` | `varchar(500)` | N | N | - | N | - | N | N | N | Y | Location within the target, stored as a display string (e.g. document section '3.2 Access Rights', test step 'Step 3'). Navigation to the target screen uses cited_entity_type and cited_entity_id | `3.2 Access Rights` |
-| 1336 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Time stored | `2026-11-12T01:00:00Z` |
-| 1337 | Created By ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Equal to created_by of the answer row | `00000000-0000-0000-0000-000000000001` |
-
-#### Constraints
-
-| Constraint | Type | Columns | Condition / Rule |
-|---|---|---|---|
-| `uq_ai_chat_citation_order` | UNIQUE | `chat_message_id, citation_order` | UNIQUE (chat_message_id, citation_order) |
-| `ck_ai_chat_citation_order` | CHECK | `citation_order` | CHECK (citation_order >= 1) |
-| `ck_ai_chat_citation_type` | CHECK | `cited_entity_type` | CHECK (cited_entity_type IN ('VALIDATION_PROJECT','SYSTEM_ASSET_REVISION','VP_PLAN','QIA_MODULE_ITEM','VENDOR_AUDIT','REQUIREMENT','FDS_SPEC','DDS_SPEC','DQ_ITEM','FRA_ITEM','IQ_ITEM','OQ_ITEM','PQ_ITEM','IQ_EXECUTION','OQ_EXECUTION','PQ_EXECUTION','VSR_ASSESSMENT','DEVIATION_ACTION_ROUND','DEVIATION_COMPLETION_REVISION','DELIVERABLE_REVISION')) |
-| `ck_ai_chat_citation_version` | CHECK | `cited_entity_type, cited_version, cited_revision_number` | CHECK ((cited_entity_type = 'VALIDATION_PROJECT') = (cited_version IS NULL) AND (cited_version IS NULL) = (cited_revision_number IS NULL)) |
-| `ck_ai_chat_citation_revision` | CHECK | `cited_revision_number` | CHECK (cited_revision_number IS NULL OR cited_revision_number >= 1) |
-| `rule_ai_chat_citation_1` | Business validation | `chat_message_id` | chat_message_id must be a sender_type=BOT, response_type=ANSWER row and is stored in the same transaction as that answer row (rule_ai_chat_message_4). |
-| `rule_ai_chat_citation_2` | Business validation | `cited_entity_type, cited_entity_id, cited_version, cited_revision_number` | The target is an actual row of an allowed type and must be a business record of the conversation's project_id or the system approval history that the project adopted as its current baseline. Deleted targets and records of other projects are not allowed, and the target must appear with the same target and version in sent_source_refs of the answer row (the rows that the lookup APIs returned to the AI for this question). cited_version and cited_revision_number must equal the values of the target row at the time of storing. |
-| `rule_ai_chat_citation_3` | Business validation | `cited_entity_type, cited_entity_id` | Only approved and currently valid records are used as evidence; the criteria per type follow the table in the business rules and are checked again at the time of storing. For revision-managed targets, the revision with the highest revision number among the approved revisions of the same logical item is used, and is_current_version (latest working revision) is not used for the judgment. Revisions that are draft, under review, pending approval, rejected or cancelled, disposed items, and document revisions whose approval validity was lost are not used. Exceptions: VALIDATION_PROJECT is not subject to approval or revisions, so the approval condition does not apply. For SYSTEM_ASSET_REVISION, only the approval event the project adopted as its current baseline is used, even if the system has a newer approved revision. A test execution is used only when the currently valid result of the attempt (is_current_revision=TRUE) is approved. |
-| `rule_ai_chat_citation_4` | Business validation | - | After storing, this row is not changed even if a new revision of the target is approved or the target is disposed (the evidence as of that time is preserved). The values of VALIDATION_PROJECT at the time of citation are confirmed through the Audit Trail change history of that project row. Rows are only added, and CREATE is recorded in the Audit Trail (menu_code=PROJECT) when stored. |
-
-#### Business Rules
-
-Criteria per cited entity type:
-
-| cited_entity_type | Target Row | Rows That Can Be Used as Evidence | cited_version | cited_revision_number |
-|---|---|---|---|---|
-| VALIDATION_PROJECT | validation_project.project_id | The row equal to the conversation's project_id. Not subject to approval or revisions | NULL | NULL |
-| SYSTEM_ASSET_REVISION | system_asset_revision.system_revision_id | The approval event of the project's current baseline (validation_project.current_system_baseline_id → project_system_baseline.system_revision_id, action_type=APPROVE). Not used if the system is disposed (lifecycle_status=DISPOSED). System information is read from this row's asset_snapshot, not from system_asset. Because it is the baseline the project adopted, inventory menu permission is not required separately | revision_number (as text) | revision_number |
-| VP_PLAN · QIA_MODULE_ITEM · VENDOR_AUDIT · REQUIREMENT · FDS_SPEC · DDS_SPEC · DQ_ITEM · FRA_ITEM | Revision row PK of each table | The row with the highest revision_number among the status=APPROVED revisions of the same logical key (vp_key, module_key, audit_key, requirement_key, fds_key, dds_key, dq_item_key, fra_item_key). No revision of the same logical key may be lifecycle_status=DISPOSED | version | revision_number |
-| IQ_ITEM · OQ_ITEM · PQ_ITEM | Protocol revision row PK of each test item | The row with the highest revision_number among the protocol_status=APPROVED revisions of the same item_key. No revision of the same item_key may be is_disposed=TRUE | version | revision_number |
-| IQ_EXECUTION · OQ_EXECUTION · PQ_EXECUTION | execution_id of each execution table | The test item revision satisfies the IQ_ITEM/OQ_ITEM/PQ_ITEM criteria above, and the row is is_current_revision=TRUE and record_status=APPROVED. Approved results of past attempts can also be used | {attempt_no}-{record_revision} | record_revision |
-| VSR_ASSESSMENT | vsr_assessment.vsr_id | The row with the highest revision_number among the status=APPROVED revisions of the same (project_id, vsr_no), with deleted_at IS NULL | version | revision_number |
-| DEVIATION_ACTION_ROUND | deviation_action_round.action_round_id | An action round revision with approval_status=APPROVED (1 per round, uq_deviation_action_approved). The deviation must not be deleted | ACTION-{round_number}-{revision_number} | revision_number |
-| DEVIATION_COMPLETION_REVISION | deviation_completion_revision.completion_revision_id | A closure report revision with approval_status=APPROVED (1 per deviation, uq_deviation_completion_approved). The deviation must not be deleted | COMPLETE-{action round}-{revision_number} or CLOSE-{action round}-{revision_number} | revision_number |
-| DELIVERABLE_REVISION | deliverable_revision.document_revision_id | The row with the highest revision_number among the approval_status=APPROVED revisions of the same document_id, with invalidated_at IS NULL, that is valid under the current-validity judgment of rule_deliverable_revision_4 (invalidated_at and reapproval reason) | version | revision_number |
-
-Sub-items such as sections, test steps and QIA processes use their parent revision as the cited target, with the location written in cited_location. Shared regulations and the library are outside the scope of the conversation's project and its system, so they are not citation targets.
 
 [↑ Back to top](#top)
 
@@ -5089,7 +4895,7 @@ Sub-items such as sections, test steps and QIA processes use their parent revisi
 ## Regulation
 
 <a id="table-regulatory_source"></a>
-### 83. Regulatory Basis Document (`regulatory_source`)
+### 80. Regulatory Basis Document (`regulatory_source`)
 
 | Item | Definition |
 |---|---|
@@ -5106,24 +4912,24 @@ Sub-items such as sections, test steps and QIA processes use their parent revisi
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 1338 | Regulatory Document ID | `regulatory_source_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of this row | `00000000-0000-0000-0000-000000000001` |
-| 1339 | Document Code | `source_code` | `varchar(100)` | N | N | - | Y | - | N | N | N | Y | Document Code | `REF-001` |
-| 1340 | Document Type | `source_type` | `varchar(30)` | N | N | - | Y | - | N | N | N | Y | REGULATION / GUIDELINE / INTERNAL_SOP | `GUIDELINE` |
-| 1341 | Document Title | `title` | `varchar(255)` | N | N | - | Y | - | N | N | N | Y | Document Title | `Reference document for review` |
-| 1342 | Edition/Revision | `edition` | `varchar(100)` | N | N | - | Y | - | N | N | N | Y | Edition/Revision | `Rev.1` |
-| 1343 | Issuing Body/Department | `issuing_body` | `varchar(200)` | N | N | - | N | - | N | N | N | Y | Issuing Body/Department | `Quality Assurance Team` |
-| 1344 | Publication Date | `published_date` | `date` | N | N | - | N | - | N | Y | N | Y | Date on which the issuing body published this edition. The basis for deciding the latest edition of the same document (rule_regulatory_source_4) | `2022-07-01` |
-| 1345 | Source URL | `source_url` | `text` | N | N | - | N | - | N | N | N | Y | Source URL | `https://example.com/reference` |
-| 1346 | Original Attachment ID | `file_id` | `uuid` | N | Y | `file_asset.file_id` | N | - | N | Y | N | Y | References file_asset.file_id | `00000000-0000-0000-0000-000000000001` |
-| 1347 | Effective From | `effective_from` | `date` | N | N | - | N | - | N | N | N | Y | Effective From | `2026-09-01` |
-| 1348 | Effective To | `effective_to` | `date` | N | N | - | N | - | N | N | N | Y | Effective To | `2026-09-01` |
-| 1349 | Review Status | `status` | `varchar(20)` | N | N | - | Y | `'DRAFT'` | N | N | N | Y | DRAFT / VERIFIED / RETIRED | `DRAFT` |
-| 1350 | Verified By ID | `verified_by` | `uuid` | N | Y | `app_user.user_id` | N | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
-| 1351 | Verified At | `verified_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Verified At | `2026-09-01T00:00:00Z` |
-| 1352 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Created At | `2026-09-01T00:00:00Z` |
-| 1353 | Created By | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
-| 1354 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Updated At | `2026-09-01T00:00:00Z` |
-| 1355 | Updated By | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 1301 | Regulatory Document ID | `regulatory_source_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of this row | `00000000-0000-0000-0000-000000000001` |
+| 1302 | Document Code | `source_code` | `varchar(100)` | N | N | - | Y | - | N | N | N | Y | Document Code | `REF-001` |
+| 1303 | Document Type | `source_type` | `varchar(30)` | N | N | - | Y | - | N | N | N | Y | REGULATION / GUIDELINE / INTERNAL_SOP | `GUIDELINE` |
+| 1304 | Document Title | `title` | `varchar(255)` | N | N | - | Y | - | N | N | N | Y | Document Title | `Reference document for review` |
+| 1305 | Edition/Revision | `edition` | `varchar(100)` | N | N | - | Y | - | N | N | N | Y | Edition/Revision | `Rev.1` |
+| 1306 | Issuing Body/Department | `issuing_body` | `varchar(200)` | N | N | - | N | - | N | N | N | Y | Issuing Body/Department | `Quality Assurance Team` |
+| 1307 | Publication Date | `published_date` | `date` | N | N | - | N | - | N | Y | N | Y | Date on which the issuing body published this edition. The basis for deciding the latest edition of the same document (rule_regulatory_source_4) | `2022-07-01` |
+| 1308 | Source URL | `source_url` | `text` | N | N | - | N | - | N | N | N | Y | Source URL | `https://example.com/reference` |
+| 1309 | Original Attachment ID | `file_id` | `uuid` | N | Y | `file_asset.file_id` | N | - | N | Y | N | Y | References file_asset.file_id | `00000000-0000-0000-0000-000000000001` |
+| 1310 | Effective From | `effective_from` | `date` | N | N | - | N | - | N | N | N | Y | Effective From | `2026-09-01` |
+| 1311 | Effective To | `effective_to` | `date` | N | N | - | N | - | N | N | N | Y | Effective To | `2026-09-01` |
+| 1312 | Review Status | `status` | `varchar(20)` | N | N | - | Y | `'DRAFT'` | N | N | N | Y | DRAFT / VERIFIED / RETIRED | `DRAFT` |
+| 1313 | Verified By ID | `verified_by` | `uuid` | N | Y | `app_user.user_id` | N | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 1314 | Verified At | `verified_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Verified At | `2026-09-01T00:00:00Z` |
+| 1315 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Created At | `2026-09-01T00:00:00Z` |
+| 1316 | Created By | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 1317 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Updated At | `2026-09-01T00:00:00Z` |
+| 1318 | Updated By | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
 
 #### Constraints
 
@@ -5146,7 +4952,7 @@ Regulatory bases are managed as reusable reference data. A manually entered basi
 ---
 
 <a id="table-regulatory_clause"></a>
-### 84. Regulatory Clause (`regulatory_clause`)
+### 81. Regulatory Clause (`regulatory_clause`)
 
 | Item | Definition |
 |---|---|
@@ -5163,19 +4969,19 @@ Regulatory bases are managed as reusable reference data. A manually entered basi
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 1356 | Clause ID | `regulatory_clause_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of this row | `00000000-0000-0000-0000-000000000001` |
-| 1357 | Regulatory Document ID | `regulatory_source_id` | `uuid` | N | Y | `regulatory_source.regulatory_source_id` | Y | - | N | Y | N | Y | References regulatory_source.regulatory_source_id | `00000000-0000-0000-0000-000000000001` |
-| 1358 | Clause Code | `clause_code` | `varchar(100)` | N | N | - | Y | - | N | N | N | Y | Clause Code | `4.1` |
-| 1359 | Clause Title | `title` | `varchar(255)` | N | N | - | N | - | N | N | N | Y | Clause Title | `Access management` |
-| 1360 | Clause Summary | `summary` | `text` | N | N | - | N | - | N | N | N | Y | A one- or two-line description of the clause content. Shown on screen so that users choosing or viewing the basis clause of a requirement can understand it without opening the original. Not used for AI document generation. Optional, but either the original text or the summary must exist (ck_regulatory_clause_text) | `Summary of the requirements applicable to the relevant work` |
-| 1361 | Clause Text | `clause_text` | `text` | N | N | - | N | - | N | N | N | Y | Full original text of the clause. Stored per clause (e.g. 11.10) and referenced by the AI when generating documents. For material whose original text cannot be provided for copyright reasons, it may be left empty with only a summary (ck_regulatory_clause_text) | `Persons who use closed systems to create, modify, maintain, or transmit electronic records shall employ procedures and controls ...` |
-| 1362 | Original Content Location | `source_locator` | `text` | N | N | - | N | - | N | N | N | Y | Original Content Location | `Chapter 4, Section 1` |
-| 1363 | Display Order | `sort_order` | `integer` | N | N | - | Y | - | N | N | N | Y | Display Order | `1` |
-| 1364 | In Use | `is_active` | `boolean` | N | N | - | Y | `TRUE` | N | N | N | Y | In Use | `TRUE` |
-| 1365 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Created At | `2026-09-01T00:00:00Z` |
-| 1366 | Created By | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
-| 1367 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Updated At | `2026-09-01T00:00:00Z` |
-| 1368 | Updated By | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 1319 | Clause ID | `regulatory_clause_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of this row | `00000000-0000-0000-0000-000000000001` |
+| 1320 | Regulatory Document ID | `regulatory_source_id` | `uuid` | N | Y | `regulatory_source.regulatory_source_id` | Y | - | N | Y | N | Y | References regulatory_source.regulatory_source_id | `00000000-0000-0000-0000-000000000001` |
+| 1321 | Clause Code | `clause_code` | `varchar(100)` | N | N | - | Y | - | N | N | N | Y | Clause Code | `4.1` |
+| 1322 | Clause Title | `title` | `varchar(255)` | N | N | - | N | - | N | N | N | Y | Clause Title | `Access management` |
+| 1323 | Clause Summary | `summary` | `text` | N | N | - | N | - | N | N | N | Y | A one- or two-line description of the clause content. Shown on screen so that users choosing or viewing the basis clause of a requirement can understand it without opening the original. Not used for AI document generation. Optional, but either the original text or the summary must exist (ck_regulatory_clause_text) | `Summary of the requirements applicable to the relevant work` |
+| 1324 | Clause Text | `clause_text` | `text` | N | N | - | N | - | N | N | N | Y | Full original text of the clause. Stored per clause (e.g. 11.10) and referenced by the AI when generating documents. For material whose original text cannot be provided for copyright reasons, it may be left empty with only a summary (ck_regulatory_clause_text) | `Persons who use closed systems to create, modify, maintain, or transmit electronic records shall employ procedures and controls ...` |
+| 1325 | Original Content Location | `source_locator` | `text` | N | N | - | N | - | N | N | N | Y | Original Content Location | `Chapter 4, Section 1` |
+| 1326 | Display Order | `sort_order` | `integer` | N | N | - | Y | - | N | N | N | Y | Display Order | `1` |
+| 1327 | In Use | `is_active` | `boolean` | N | N | - | Y | `TRUE` | N | N | N | Y | In Use | `TRUE` |
+| 1328 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Created At | `2026-09-01T00:00:00Z` |
+| 1329 | Created By | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 1330 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Updated At | `2026-09-01T00:00:00Z` |
+| 1331 | Updated By | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
 
 #### Constraints
 
@@ -5191,7 +4997,7 @@ Regulatory bases are managed as reusable reference data. A manually entered basi
 ---
 
 <a id="table-requirement_regulation"></a>
-### 85. Requirement Regulatory Basis (`requirement_regulation`)
+### 82. Requirement Regulatory Basis (`requirement_regulation`)
 
 | Item | Definition |
 |---|---|
@@ -5208,16 +5014,16 @@ Regulatory bases are managed as reusable reference data. A manually entered basi
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 1369 | Basis Link ID | `requirement_regulation_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of this row | `00000000-0000-0000-0000-000000000001` |
-| 1370 | Business Item ID | `requirement_id` | `uuid` | N | Y | `requirement.requirement_id` | Y | - | N | Y | N | Y | References requirement.requirement_id | `00000000-0000-0000-0000-000000000001` |
-| 1371 | Regulatory Clause ID | `regulatory_clause_id` | `uuid` | N | Y | `regulatory_clause.regulatory_clause_id` | Y | - | N | Y | N | Y | References regulatory_clause.regulatory_clause_id | `00000000-0000-0000-0000-000000000001` |
-| 1372 | Application Rationale | `application_note` | `text` | N | N | - | N | - | N | N | N | Y | Application Rationale | `Applied to access permission requirements` |
-| 1373 | Citation Text | `citation_snapshot` | `text` | N | N | - | Y | - | N | N | N | Y | Preserves the document title, edition and clause display as of the time of application | `Reference document for review Rev.1 / 4.1` |
-| 1374 | Display Order | `sort_order` | `integer` | N | N | - | Y | - | N | N | N | Y | Display Order | `1` |
-| 1375 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Created At | `2026-09-01T00:00:00Z` |
-| 1376 | Created By | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
-| 1377 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Updated At | `2026-09-01T00:00:00Z` |
-| 1378 | Updated By | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 1332 | Basis Link ID | `requirement_regulation_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of this row | `00000000-0000-0000-0000-000000000001` |
+| 1333 | Business Item ID | `requirement_id` | `uuid` | N | Y | `requirement.requirement_id` | Y | - | N | Y | N | Y | References requirement.requirement_id | `00000000-0000-0000-0000-000000000001` |
+| 1334 | Regulatory Clause ID | `regulatory_clause_id` | `uuid` | N | Y | `regulatory_clause.regulatory_clause_id` | Y | - | N | Y | N | Y | References regulatory_clause.regulatory_clause_id | `00000000-0000-0000-0000-000000000001` |
+| 1335 | Application Rationale | `application_note` | `text` | N | N | - | N | - | N | N | N | Y | Application Rationale | `Applied to access permission requirements` |
+| 1336 | Citation Text | `citation_snapshot` | `text` | N | N | - | Y | - | N | N | N | Y | Preserves the document title, edition and clause display as of the time of application | `Reference document for review Rev.1 / 4.1` |
+| 1337 | Display Order | `sort_order` | `integer` | N | N | - | Y | - | N | N | N | Y | Display Order | `1` |
+| 1338 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Created At | `2026-09-01T00:00:00Z` |
+| 1339 | Created By | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 1340 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Updated At | `2026-09-01T00:00:00Z` |
+| 1341 | Updated By | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
 
 #### Constraints
 
@@ -5232,7 +5038,7 @@ Regulatory bases are managed as reusable reference data. A manually entered basi
 ---
 
 <a id="table-library_item_regulation"></a>
-### 86. Library Regulatory Basis (`library_item_regulation`)
+### 83. Library Regulatory Basis (`library_item_regulation`)
 
 | Item | Definition |
 |---|---|
@@ -5249,16 +5055,16 @@ Regulatory bases are managed as reusable reference data. A manually entered basi
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 1379 | Basis Link ID | `library_item_regulation_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of this row | `00000000-0000-0000-0000-000000000001` |
-| 1380 | Library Item ID | `library_id` | `uuid` | N | Y | `library_item.library_id` | Y | - | N | Y | N | Y | References library_item.library_id | `00000000-0000-0000-0000-000000000001` |
-| 1381 | Regulatory Clause ID | `regulatory_clause_id` | `uuid` | N | Y | `regulatory_clause.regulatory_clause_id` | Y | - | N | Y | N | Y | References regulatory_clause.regulatory_clause_id | `00000000-0000-0000-0000-000000000001` |
-| 1382 | Application Rationale | `application_note` | `text` | N | N | - | N | - | N | N | N | Y | Application Rationale | `Applied to access permission requirements` |
-| 1383 | Citation Text | `citation_snapshot` | `text` | N | N | - | Y | - | N | N | N | Y | Preserves the document title, edition and clause display as of the time of application | `Reference document for review Rev.1 / 4.1` |
-| 1384 | Display Order | `sort_order` | `integer` | N | N | - | Y | - | N | N | N | Y | Display Order | `1` |
-| 1385 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Created At | `2026-09-01T00:00:00Z` |
-| 1386 | Created By | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
-| 1387 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Updated At | `2026-09-01T00:00:00Z` |
-| 1388 | Updated By | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 1342 | Basis Link ID | `library_item_regulation_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of this row | `00000000-0000-0000-0000-000000000001` |
+| 1343 | Library Item ID | `library_id` | `uuid` | N | Y | `library_item.library_id` | Y | - | N | Y | N | Y | References library_item.library_id | `00000000-0000-0000-0000-000000000001` |
+| 1344 | Regulatory Clause ID | `regulatory_clause_id` | `uuid` | N | Y | `regulatory_clause.regulatory_clause_id` | Y | - | N | Y | N | Y | References regulatory_clause.regulatory_clause_id | `00000000-0000-0000-0000-000000000001` |
+| 1345 | Application Rationale | `application_note` | `text` | N | N | - | N | - | N | N | N | Y | Application Rationale | `Applied to access permission requirements` |
+| 1346 | Citation Text | `citation_snapshot` | `text` | N | N | - | Y | - | N | N | N | Y | Preserves the document title, edition and clause display as of the time of application | `Reference document for review Rev.1 / 4.1` |
+| 1347 | Display Order | `sort_order` | `integer` | N | N | - | Y | - | N | N | N | Y | Display Order | `1` |
+| 1348 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Created At | `2026-09-01T00:00:00Z` |
+| 1349 | Created By | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 1350 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Updated At | `2026-09-01T00:00:00Z` |
+| 1351 | Updated By | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
 
 #### Constraints
 
@@ -5275,7 +5081,7 @@ Regulatory bases are managed as reusable reference data. A manually entered basi
 ## Operation
 
 <a id="table-maintenance_window"></a>
-### 87. Maintenance Mode History (`maintenance_window`)
+### 84. Maintenance Mode History (`maintenance_window`)
 
 | Item | Definition |
 |---|---|
@@ -5292,20 +5098,20 @@ Regulatory bases are managed as reusable reference data. A manually entered basi
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 1389 | Maintenance ID | `maintenance_window_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of this row | `00000000-0000-0000-0000-000000000001` |
-| 1390 | Status | `status` | `varchar(20)` | N | N | - | Y | - | N | N | N | Y | SCHEDULED=notice, ACTIVE=in maintenance, ENDED=ended, CANCELLED=cancelled. Only one maintenance window can be in progress (SCHEDULED/ACTIVE) per DB (uq_maintenance_window_open) | `SCHEDULED` |
-| 1391 | Maintenance Type | `maintenance_type` | `varchar(20)` | N | N | - | Y | - | N | N | N | Y | DEPLOYMENT=deployment, INFRASTRUCTURE=infrastructure work, EMERGENCY=emergency | `DEPLOYMENT` |
-| 1392 | Planned Start At | `planned_start_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Announced planned start time of the maintenance | `2026-09-01T13:00:00Z` |
-| 1393 | Expected End At | `expected_end_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Expected end time of the maintenance. When entered together with the planned start time, it must be later than the planned start time (ck_maintenance_window_period) | `2026-09-01T15:00:00Z` |
-| 1394 | Started At | `started_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Time the maintenance started. Required for ACTIVE/ENDED and NULL for SCHEDULED/CANCELLED (ck_maintenance_window_progress) | `2026-09-01T13:00:00Z` |
-| 1395 | Ended At | `ended_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Time the maintenance ended or the notice was cancelled. Required for ENDED/CANCELLED and NULL for SCHEDULED/ACTIVE (ck_maintenance_window_progress) | `2026-09-01T14:30:00Z` |
-| 1396 | Maintenance Reason | `reason` | `varchar(500)` | N | N | - | Y | - | N | N | N | Y | Reason for the maintenance | `Regular deployment` |
-| 1397 | Change Reference | `change_reference` | `varchar(100)` | N | N | - | N | - | N | N | N | Y | Change number linked to the maintenance. Required for ACTIVE/ENDED (ck_maintenance_window_change_reference) | `CHG-2026-001` |
-| 1398 | Created By | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | N | N | Y | User who registered the maintenance. References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
-| 1399 | Started By | `started_by` | `uuid` | N | Y | `app_user.user_id` | N | - | N | N | N | Y | User who started the maintenance. Required for ACTIVE (ck_maintenance_window_progress). References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
-| 1400 | Ended By | `ended_by` | `uuid` | N | Y | `app_user.user_id` | N | - | N | N | N | Y | User who ended the maintenance or cancelled the notice. Required for ENDED/CANCELLED (ck_maintenance_window_progress). References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
-| 1401 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | Y | N | Y | Created At | `2026-09-01T00:00:00Z` |
-| 1402 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Updated At | `2026-09-01T00:00:00Z` |
+| 1352 | Maintenance ID | `maintenance_window_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of this row | `00000000-0000-0000-0000-000000000001` |
+| 1353 | Status | `status` | `varchar(20)` | N | N | - | Y | - | N | N | N | Y | SCHEDULED=notice, ACTIVE=in maintenance, ENDED=ended, CANCELLED=cancelled. Only one maintenance window can be in progress (SCHEDULED/ACTIVE) per DB (uq_maintenance_window_open) | `SCHEDULED` |
+| 1354 | Maintenance Type | `maintenance_type` | `varchar(20)` | N | N | - | Y | - | N | N | N | Y | DEPLOYMENT=deployment, INFRASTRUCTURE=infrastructure work, EMERGENCY=emergency | `DEPLOYMENT` |
+| 1355 | Planned Start At | `planned_start_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Announced planned start time of the maintenance | `2026-09-01T13:00:00Z` |
+| 1356 | Expected End At | `expected_end_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Expected end time of the maintenance. When entered together with the planned start time, it must be later than the planned start time (ck_maintenance_window_period) | `2026-09-01T15:00:00Z` |
+| 1357 | Started At | `started_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Time the maintenance started. Required for ACTIVE/ENDED and NULL for SCHEDULED/CANCELLED (ck_maintenance_window_progress) | `2026-09-01T13:00:00Z` |
+| 1358 | Ended At | `ended_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Time the maintenance ended or the notice was cancelled. Required for ENDED/CANCELLED and NULL for SCHEDULED/ACTIVE (ck_maintenance_window_progress) | `2026-09-01T14:30:00Z` |
+| 1359 | Maintenance Reason | `reason` | `varchar(500)` | N | N | - | Y | - | N | N | N | Y | Reason for the maintenance | `Regular deployment` |
+| 1360 | Change Reference | `change_reference` | `varchar(100)` | N | N | - | N | - | N | N | N | Y | Change number linked to the maintenance. Required for ACTIVE/ENDED (ck_maintenance_window_change_reference) | `CHG-2026-001` |
+| 1361 | Created By | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | N | N | Y | User who registered the maintenance. References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 1362 | Started By | `started_by` | `uuid` | N | Y | `app_user.user_id` | N | - | N | N | N | Y | User who started the maintenance. Required for ACTIVE (ck_maintenance_window_progress). References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 1363 | Ended By | `ended_by` | `uuid` | N | Y | `app_user.user_id` | N | - | N | N | N | Y | User who ended the maintenance or cancelled the notice. Required for ENDED/CANCELLED (ck_maintenance_window_progress). References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 1364 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | Y | N | Y | Created At | `2026-09-01T00:00:00Z` |
+| 1365 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Updated At | `2026-09-01T00:00:00Z` |
 
 #### Constraints
 

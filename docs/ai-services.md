@@ -28,11 +28,11 @@ The AI services run in a separate Python service (FastAPI, LangGraph) behind the
 | Document generation (10) | Section text of VP, VA, QIA, URS, FDS, FRA, DQ, IQ, OQ, PQ | Table of contents, project and system information, regulatory clauses, confirmed items of the stage | `DOCUMENT_SECTION` result items |
 | Item generation (6) | Draft URS requirements, FRA risk scenarios, IQ/OQ/PQ tests, QIA answers | Project and system information, stage inputs chosen on the screen, the user's request | `REQUIREMENT`, `FRA_SCENARIO`, `IQ_TEST`, `OQ_TEST`, `PQ_TEST`, `QIA_ANSWER` result items |
 | Translation (1) | Translated section titles and bodies | Sections of a document | `SECTION_TRANSLATION` result items |
-| Audit response chatbot (1) | A streamed answer with citations | Question, earlier turns of the conversation, project | Chat messages and citations |
+| Audit response chatbot (1) | A streamed answer with citations | Question, earlier turns of the conversation, project | Not stored (kept only on the screen during the conversation) |
 
 Two principles shape all four services:
 - **The model proposes; people decide.** Every output is a draft or an answer with evidence. Adoption, application, approval, and the GxP decision stay with users.
-- **The relational database is the source of truth.** The AI reads platform data through the backend and writes nothing directly; the backend stores every result with its provenance.
+- **The relational database is the source of truth.** The AI reads platform data through the backend and writes nothing directly; the backend stores every generation and translation result with its provenance.
 
 ---
 
@@ -95,6 +95,7 @@ The chatbot answers an auditor's or a user's question about one project. Unlike 
 - **Bounded agent loop:** The number of tool calls per question is limited. When the limit is reached, the agent must answer from the evidence it has already found.
 - **Grounded citations:** Citation candidates (type, identifier, name, version, location) are recorded from tool results as returned. After the answer is written, the model only selects which candidates it used, by number. The values come from the recorded candidates, so the model cannot invent an identifier or a name.
 - **Privacy filter:** Email addresses, phone numbers, and resident registration numbers are masked in the answer before it leaves the AI service.
+- **Conversations are not stored:** Questions and answers stay only on the screen while the conversation lasts. Neither the backend nor the AI service stores them; the screen sends the earlier turns again with each question.
 
 ---
 
@@ -104,7 +105,7 @@ The chatbot answers an auditor's or a user's question about one project. Unlike 
 
 - **Structured output contract:** Every model response must be a JSON object that has the required keys and satisfies the function-specific rules, and code checks it. A correctable failure (for example, a malformed response or an output that hit the length limit) is sent back to the model with the reason; a transient failure is retried after the delay the provider suggests. Each call has at most three attempts.
 - **Reasoning effort per function:** Steps that write text use a higher reasoning effort than simpler steps such as risk scoring, translation, and citation selection. The settings are kept in one place so they can be changed together.
-- **Prompt versioning:** Every result carries the version of the prompt that produced it, and the platform stores it with the job or chat message. A changed prompt is not deployed under an existing version name, so any draft can be traced to the exact prompt behind it.
+- **Prompt versioning:** Every result carries the version of the prompt that produced it, and the platform stores it with the job. A changed prompt is not deployed under an existing version name, so any draft can be traced to the exact prompt behind it.
 - **Automated quality checks:** The repository includes LLM-as-judge tests for generated documents and items, and load tests for concurrent jobs.
 
 ---
@@ -119,16 +120,12 @@ Within the AI services, I designed this data model myself. In a GxP system, an A
 | [`ai_generation_result`](data-dictionary.md#table-ai_generation_result) | The result set of a job and whether a user adopted and applied it |
 | [`ai_result_item`](data-dictionary.md#table-ai_result_item) | One generated item, section, translation, or QIA answer: the content as the user first saw it, adoption, application, and the business revision it was applied to |
 | [`ai_sensitive_detection`](data-dictionary.md#table-ai_sensitive_detection) | The number of sensitive values masked, by type, before data was sent to the AI service (counts only, no values) |
-| [`ai_chat_session`](data-dictionary.md#table-ai_chat_session) | One chatbot conversation in a project and how it ended |
-| [`ai_chat_message`](data-dictionary.md#table-ai_chat_message) | One question or one answer, with the model and prompt version for answers |
-| [`ai_chat_citation`](data-dictionary.md#table-ai_chat_citation) | A business record cited by an answer, pinned to its revision, version, and location |
 
-[![AI data model: job, result, and result item lead to a business record revision marked AI_DRAFT; chat session, message, and citation lead to the cited record pinned to its revision](../images/ai/ai-data-model.png)](../images/ai/ai-data-model.png)
+[![AI data model: job, result, and result item lead to a business record revision marked AI_DRAFT, and each job records the counts of sensitive values detected in its outbound data](../images/ai/ai-data-model.png)](../images/ai/ai-data-model.png)
 
 - **Three separate states:** Generated, adopted (by whom and when), and applied (to which revision) are recorded separately, so a draft that was shown but never used is still part of the record.
 - **Origin on the business record:** Requirements, risk scenarios, and test items carry a source type (manual entry, library, system package, or AI draft), so AI-originated content stays identifiable after users edit it.
 - **The first draft is kept:** The content of each result item is the proposal the user first saw, which serves as the baseline for the edit history. The raw response, still masked, is kept separately with the job.
-- **Citations are pinned:** A chatbot citation points to the revision and version that existed when the answer was given, so an old answer can be checked against the evidence it actually used.
 - **Shared rules with the AI code:** The AI service computes FRA risk values with the same calculation rules as the data dictionary, so that for the same scores a draft shows the same risk class and priority as the platform computes.
 
 ---

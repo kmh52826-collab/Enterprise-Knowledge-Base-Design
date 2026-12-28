@@ -1,6 +1,6 @@
 # Validation Management Platform Overall Data Structure
 
-This diagram groups all **87 tables** into **14 business areas**. Each box shows the actual table names, and each table is placed only once.
+This diagram groups all **84 tables** into **14 business areas**. Each box shows the actual table names, and each table is placed only once.
 
 The area numbers and names match areas 1–14 in the [ERD Specifications](./erd-specifications.md).
 
@@ -134,14 +134,11 @@ regulatory_source
 regulatory_clause
 requirement_regulation
 library_item_regulation"]
-            AI["⑭ AI Generation, Application &<br/>Audit-Response Chatbot
+            AI["⑭ AI Generation &<br/>Application
 ai_generation_job
 ai_generation_result
 ai_result_item
-ai_sensitive_detection
-ai_chat_session
-ai_chat_message
-ai_chat_citation"]
+ai_sensitive_detection"]
             LIBRARY ~~~ AI
         end
 
@@ -201,8 +198,7 @@ traceability_link"]
 | `library_item` → requirements, risk assessments, test items | Imports reusable content and references the source library item. Imported items are managed independently and do not automatically reflect later library changes. |
 | `validation_category` → `library_item` | Manages the categories shared by URS, FRA, IQ, OQ and PQ as a three-level list of major, middle and sub categories. Every library item points to one sub category, and URS entries store the category names selected from the list or entered directly. The system inventory stores the category names of a combination that exists in the list. |
 | `ai_generation_job` → `ai_generation_result` → `ai_result_item` | Distinguishes AI generation requests, result sets and individual drafts. After user selection and application to the business work, the review and approval procedure of that work applies. |
-| `ai_generation_job` · `ai_chat_message` → `ai_sensitive_detection` | Before sending to the AI, sensitive information in the outbound data of generation requests and in the chatbot's previous answers and lookup responses is masked and the number of detections per type is recorded (the chatbot user's question is not masked). The actual values are not stored. |
-| `validation_project` · `login_session` → `ai_chat_session` → `ai_chat_message` → `ai_chat_citation` | Records the chatbot conversations a user opens in a project, their questions and answers, and the evidence behind each answer. A conversation ends when the chat is closed or the login ends, and only approved and currently valid revisions of that project and its system are used as evidence. |
+| `ai_generation_job` → `ai_sensitive_detection` | Before sending to the AI, sensitive information in the outbound data of generation requests is masked and the number of detections per type is recorded. The actual values are not stored. |
 
 ## Notes for Readers
 

@@ -20,7 +20,7 @@ This project built an **AI-based Validation Management Platform** that complies 
 The platform manages the **end-to-end validation lifecycle** in a single system, from validation planning and pre-assessment through URS, design (FDS/DDS) and design qualification (DQ), functional risk assessment (FRA), qualification testing (IQ/OQ/PQ), deviation management, and the validation summary report (VSR).
 
 I designed the data model of the entire platform, including the data that the AI services read and write, and led the AI workstream with two external AI engineers (OpenAI API, LangGraph). This portfolio focuses on four areas:
-- **Relational Data Modeling for Regulatory Compliance (RDBMS ERD, 87 tables)**
+- **Relational Data Modeling for Regulatory Compliance (RDBMS ERD, 84 tables)**
 - **De-identification Pipeline Preparing Deliverable Documents for the AI Knowledge Base (120,000 files)**
 - **AI Services for Validation Documents and Audit Response, and Their Data Design**
 - **Research Direction: Validity-Aware Hybrid Retrieval for Regulatory Audit**
@@ -59,7 +59,7 @@ I designed the data model of the entire platform, including the data that the AI
 ## Key Technical Contributions & Engineering Design
 
 ### 1. End-to-End Relational Data Modeling & ERD Design
-Reflecting the complexity of a highly regulated domain, I personally designed the PostgreSQL schema of 87 tables across 14 business areas (1,402 columns; 669 constraints and business validation rules), from conceptual modeling to logical and physical ERD design. Each time the requirements changed, I reported the design to the project members and the PM, incorporated their feedback, and revised it several times.
+Reflecting the complexity of a highly regulated domain, I personally designed the PostgreSQL schema of 84 tables across 14 business areas (1,365 columns; 629 constraints and business validation rules), from conceptual modeling to logical and physical ERD design. Each time the requirements changed, I reported the design to the project members and the PM, incorporated their feedback, and revised it several times.
 
 - **Single Source of Truth for Development:** The development team implemented the database from this data dictionary through versioned schema migrations. During development, I checked change requests from the development team (for example, a new table for SSO login requests) against the business rules, incorporated them into the dictionary and the ERD, and shared the updates; in this way, the documents and the implemented schema were kept aligned.
 - **Regulatory Compliance Schema Design:** Designed to enforce 21 CFR Part 11 (electronic signatures and audit trails) and ALCOA++ principles through both database constraints (PK, FK, CHECK, UNIQUE) and server-side validation rules. An electronic signature preserves the signed content together with the target revision, and audit trail records are never modified; only new records are appended.
@@ -68,7 +68,7 @@ Reflecting the complexity of a highly regulated domain, I personally designed th
 - **Design Trade-off:** Polymorphic references were used to link revisions of many kinds of deliverables to each other. As a result, referential integrity must be validated in the application layer rather than by database foreign keys. To compensate, I defined rules under which the server checks the target table, primary key, and revision at every save, submission, and approval.
 
 #### Data Model Documents
-- [Data Dictionary](docs/data-dictionary.md) — columns, constraints, and business rules of the 87 tables. It also links to the table relationships in each of the 14 business areas (ERD Specifications) and the overall structure across areas (Overall Data Structure).
+- [Data Dictionary](docs/data-dictionary.md) — columns, constraints, and business rules of the 84 tables. It also links to the table relationships in each of the 14 business areas (ERD Specifications) and the overall structure across areas (Overall Data Structure).
 
 ---
 

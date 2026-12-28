@@ -2,7 +2,7 @@
 
 # ERD Specifications
 
-This document describes the 87 tables of the Validation Management Platform, divided into 14 business areas. For each area, you can see the information it manages and how its main tables are connected.
+This document describes the 84 tables of the Validation Management Platform, divided into 14 business areas. For each area, you can see the information it manages and how its main tables are connected.
 
 To see the connections between business areas at a glance, refer to the **[Overall Data Structure](./erd-overview.md)**.
 
@@ -26,7 +26,7 @@ The relationship structures are simplified diagrams showing the main connections
 11. [Approval Workflow, E-signature & Audit Trail](#erd-11)
 12. [Deliverables, Document Revisions & Files](#erd-12)
 13. [Library & Regulatory Basis](#erd-13)
-14. [AI Generation, Application & Audit-Response Chatbot](#erd-14)
+14. [AI Generation & Application](#erd-14)
 
 ---
 
@@ -726,9 +726,9 @@ The library provides reusable items for authoring requirements, risk assessments
 
 <a id="erd-14"></a>
 
-## 14. AI Generation, Application & Audit-Response Chatbot
+## 14. AI Generation & Application
 
-**Tables: 19**
+**Tables: 15**
 
 ### Relationship Structure
 
@@ -739,19 +739,13 @@ ai_generation_job (generation request)
        └─ ai_result_item (individual draft)
 
 User review/selection → applied to business items/document body → review/approval
-
-validation_project · app_user · login_session
-  └─ ai_chat_session (audit-response chatbot conversation)
-       └─ ai_chat_message (user question / chatbot answer)
-            ├─ ai_chat_citation (answer evidence: revision and location of approved business records)
-            └─ ai_sensitive_detection (sensitive-information detection on question outbound data)
 ```
 
 ### Overview
 
 Manages the process from an AI generation request through user review to actual application in business work. Generation requests, result sets and individual drafts are kept separate, and the requirement, risk assessment, test or document body to which each adopted draft was applied is recorded. English translations of document sections and automatic evaluations of QIA processes (including a judgment score per question) are requested and applied through the same structure. Before data is sent to the AI, sensitive information in it is masked and the number of detections per type is recorded. AI features are turned on and off in the organization settings.
 
-The audit-response chatbot records the conversations a user opens in a project, the questions and answers, and the evidence behind each answer. A conversation is bound to the login session and ends when the chat is closed or the user logs out or the session expires; after reconnecting, a new conversation starts without the previous history. The lookup and answer scope is the project in which the conversation was opened and its system, and the AI fetches evidence data by calling the WAS lookup APIs with the lookup token it receives for each question. Only approved and currently valid revisions are used as evidence.
+The audit-response chatbot keeps questions and answers only on the screen during the conversation; neither the backend nor the AI service stores them, so this area has no chatbot tables.
 
 ### Table Roles
 
@@ -760,13 +754,9 @@ The audit-response chatbot records the conversations a user opens in a project, 
 | `ai_generation_job` | AI generation, translation and automatic evaluation requests, input conditions and progress status |
 | `ai_generation_result` | Generated result sets and whether the user selected and applied them |
 | `ai_result_item` | Individual drafts and the results of applying them to actual business work |
-| `ai_sensitive_detection` | Number of detections per type of the sensitive information masked before sending to the AI (generation jobs and chatbot questions) |
-| `ai_chat_session` | A chatbot conversation a user opened in one project, and its end reason |
-| `ai_chat_message` | User questions and chatbot answers in a conversation, with the answer type and failure reason |
-| `ai_chat_citation` | Revision, version and location of the business records cited by an answer |
+| `ai_sensitive_detection` | Number of detections per type of the sensitive information masked in an AI generation job before sending to the AI |
 | `validation_project` | Basic information of validation projects and their progress and closure status |
 | `app_user` | User accounts, their organization, account status and permission level |
-| `login_session` | Access session and end history recorded for each user login |
 | `requirement` | Requirement classification and content, with revision and approval status |
 | `fra_item` | Risk scenarios, assessment results and SOP basis for each requirement |
 | `iq_item` | Installation qualification test content and criteria, with protocol revisions |
@@ -782,8 +772,6 @@ The audit-response chatbot records the conversations a user opens in a project, 
 - Generation completion, user selection and business application are separate states. The fact that the AI produced a result does not by itself mean that the result has been applied to business work or approved.
 - New items can be reviewed in a preview before being applied, and are linked to the actual business items after application. Document generation is requested against a document revision, and the result is applied to the body of the corresponding section. Because the VP keeps its original sections separately, VP generation is requested against the VP revision, and the result is applied to the VP sections.
 - AI results are applied only to drafts in progress or to new revisions. They do not overwrite original content after submission, and applied content also goes through the normal review and approval process.
-- The actual detected values are not stored; only the number per type is kept. Checked types are recorded even with 0 detections, and generation jobs send data to the AI only after the detection result is stored. The chatbot does not mask the user's question; it masks previous answers and the lookup responses the AI fetches, and stores the numbers masked during one question together with the answer.
-- Only one chatbot conversation per user and project can be open, and users see only their own open conversation. If the user loses view permission on the project or AI features are turned off, the conversation is ended at the next request.
-- Each answer records the revision, version and location of the records it is based on. An AI answer without evidence, or one that fails the scope or validity check, is not shown as is and is replaced with a request for more information or a failure message. Messages and citations are only added and never modified.
+- The actual detected values are not stored; only the number per type is kept. Checked types are recorded even with 0 detections, and data is sent to the AI only after the detection result is stored.
 
 [↑ Back to contents](#top)
