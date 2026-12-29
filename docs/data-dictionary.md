@@ -18,7 +18,7 @@ For table relationships by business area, see **[ERD Specifications](./erd-speci
 ## 1. Document Overview
 
 - Total tables: **84**
-- Total columns: **1,365**
+- Total columns: **1,366**
 - Domains: **27**
 - Naming convention: tables and columns use `snake_case`; the PK is an identifier column per entity
 - Date/time convention: stored in UTC in the DB; the user's or site's Timezone is applied on screens
@@ -686,7 +686,7 @@ These are inventory permissions assigned on screen, separate from the account's 
 | `ck_user_signature_credential_4` | CHECK | `failed_attempt_count` | CHECK (failed_attempt_count >= 0) |
 | `ck_user_signature_credential_6` | CHECK | `credential_status, reset_requested_by, reset_requested_at` | CHECK (credential_status <> 'RESET_REQUIRED' OR (reset_requested_by IS NOT NULL AND reset_requested_at IS NOT NULL)) |
 | `rule_user_signature_credential_7` | Business validation | `user_id` | user_id allows only account_type=HUMAN accounts. No row is created for SYSTEM accounts or emergency (break-glass) access accounts (LOCAL accounts in organizations that use SSO). A row is created for LOCAL accounts in organizations that do not use SSO. |
-| `rule_user_signature_credential_8` | Business validation | `signature_password_hash, previous_signature_password_hash` | Setting and changing are performed only by the users themselves, who verify their identity with the current signature password. For initial setup (NOT_SET) and reset (RESET_REQUIRED), the current signature password cannot be used, so identity is verified by login re-authentication (SSO for SSO accounts, the login password for LOCAL accounts). For a self-service email reset, identity is verified by a valid email link together with a logged-in session of the same account (email_link_token). Administrators can only switch the status to RESET_REQUIRED; a NOT_SET status is not switched and remains as is. Administrators cannot set or view the value. The new password cannot be the same as the immediately previous password (previous_signature_password_hash) (requirement 1.3). The new password must be at least 10 characters long and contain at least 1 each of letters, digits, and special characters (requirement 1.3; the same criteria as the login password in rule_app_user_12). The length and composition are managed as operating settings. |
+| `rule_user_signature_credential_8` | Business validation | `signature_password_hash, previous_signature_password_hash` | Setting and changing are performed only by the users themselves, who verify their identity with the current signature password. For initial setup (NOT_SET) and reset (RESET_REQUIRED), the current signature password cannot be used, so identity is verified by login re-authentication (SSO for SSO accounts, the login password for LOCAL accounts). An SSO account can set the password only when login_session.idp_authenticated_at of its current session is within the last 10 minutes; if more than 10 minutes have passed or the value is NULL, the request is refused. For a self-service email reset, identity is verified by a valid email link together with a logged-in session of the same account (email_link_token). Administrators can only switch the status to RESET_REQUIRED; a NOT_SET status is not switched and remains as is. Administrators cannot set or view the value. The new password cannot be the same as the immediately previous password (previous_signature_password_hash) (requirement 1.3). The new password must be at least 10 characters long and contain at least 1 each of letters, digits, and special characters (requirement 1.3; the same criteria as the login password in rule_app_user_12). The length and composition are managed as operating settings. |
 | `rule_user_signature_credential_9` | Business validation | `credential_status, failed_attempt_count, expires_at` | On re-authentication failure, failed_attempt_count is incremented, and after 5 consecutive failures the status switches to LOCKED (requirement 1.3). The lock is not released automatically over time. When the user resets the password directly through an email link (email_link_token), or sets a new signature password after login re-authentication following an administrator reset (switch to RESET_REQUIRED), the status returns to ACTIVE and failed_attempt_count is reset to 0. On success, it is reset to 0. When expires_at passes, signing is refused and a change is required. The expiry period is 180 days (requirement 1.3) and is managed as an operating setting. The user is notified to change it 7, 3, and 1 days before expiry. |
 | `rule_user_signature_credential_10` | Business validation | - | Setting/changing is recorded as SIGNATURE_PASSWORD_SET, administrator reset requests and self-service reset email requests as SIGNATURE_PASSWORD_RESET, re-authentication failures as SIGNATURE_FAILED, and locking/unlocking as an UPDATE that changes credential_status, in the Audit Trail (menu_code=AUTH). Hashes, plaintext, and input values are not recorded. |
 | `ck_user_signature_credential_11` | CHECK | `credential_status, acknowledged_at` | CHECK (credential_status = 'NOT_SET' OR acknowledged_at IS NOT NULL) |
@@ -734,6 +734,7 @@ The plaintext password, hash, and input values are not included in electronic_si
 | 125 | End Reason | `end_reason` | `varchar(20)` | N | N | - | N | - | N | N | N | Y | LOGOUT=user logout, IDLE_TIMEOUT=idle time exceeded, EXPIRED=maximum session time expired, FORCED=forced termination due to account deactivation or lock or a login method change, PASSWORD_CHANGED=ended due to a login password change, DUPLICATE_LOGIN=ended due to a new login of the same account. NULL while in progress | `IDLE_TIMEOUT` |
 | 126 | Client IP Address | `client_ip` | `varchar(45)` | N | N | - | N | - | N | N | Y | Y | IP of the client that logged in | `192.0.2.10` |
 | 127 | Client Information | `user_agent` | `varchar(500)` | N | N | - | N | - | N | N | Y | Y | Browser and operating system information used to log in | `Sample-Client/1.0` |
+| 128 | IdP Authentication Time | `idp_authenticated_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Time when the SSO user actually authenticated with the company account (IdP). OIDC stores the auth_time of the ID token, and SAML stores the AuthnInstant of the AuthnStatement. If the user is already signed in at the IdP and enters without typing the password again, this time is earlier than the login time (created_at). NULL for LOCAL logins, when the IdP does not send the time, and for sessions created before this column was added. Used to check that an SSO account authenticated with the company account within the last 10 minutes when it sets up or resets its signature password (rule_user_signature_credential_8). Also recorded under the same name in new_values of the LOGIN audit record | `2026-10-22T23:58:00Z` |
 
 #### Constraints
 
@@ -745,6 +746,7 @@ The plaintext password, hash, and input values are not included in electronic_si
 | `ck_login_session_end_reason` | CHECK | `end_reason` | CHECK (end_reason IS NULL OR end_reason IN ('LOGOUT','IDLE_TIMEOUT','EXPIRED','FORCED','PASSWORD_CHANGED','DUPLICATE_LOGIN')) |
 | `ck_login_session_end_state` | CHECK | `ended_at, end_reason` | CHECK ((ended_at IS NULL) = (end_reason IS NULL)) |
 | `ck_login_session_time` | CHECK | `created_at, last_seen_at, expires_at, ended_at` | CHECK (last_seen_at >= created_at AND expires_at > created_at AND (ended_at IS NULL OR ended_at >= created_at)) |
+| `ck_login_session_idp_authenticated_at` | CHECK | `idp_authenticated_at, auth_provider` | CHECK (idp_authenticated_at IS NULL OR auth_provider = 'SSO') |
 | `rule_login_session_1` | Business validation | `user_id, auth_provider` | Sessions are created only for account_type=HUMAN accounts. SYSTEM accounts and INACTIVE/LOCKED accounts are refused at the login step, so no session is created. auth_provider stores app_user.auth_provider at login time. |
 | `rule_login_session_2` | Business validation | `ended_at, end_reason` | When an account changes to INACTIVE/LOCKED or its auth_provider changes, the account's in-progress sessions are ended with FORCED. A session ended because of a login password change is recorded as PASSWORD_CHANGED. |
 | `rule_login_session_3` | Business validation | `expires_at, last_seen_at, ended_at` | Even if ended_at is NULL, a session whose expires_at has passed or that exceeded the idle time limit is not treated as in progress. Expiry is checked at the next request, and the session is ended with IDLE_TIMEOUT/EXPIRED. |
@@ -753,7 +755,7 @@ The plaintext password, hash, and input values are not included in electronic_si
 
 #### Business Rules
 
-When a login succeeds, a session row is created and LOGIN is recorded, and when the user logs out, LOGOUT is recorded in the Audit Trail (menu_code=AUTH, session_id=the session_id of this row). For IDLE_TIMEOUT/EXPIRED, where expiry is checked at the next request and the session is ended, no separate audit record is created and ended_at/end_reason of this row serve as the history; if a cleanup batch is added later, sessions ended by the batch are recorded as SYSTEM_PROCESS. FORCED endings are traced through the audit records of the account status or login method change that caused them. When a new login of the same account ends a previous session (DUPLICATE_LOGIN), no separate audit event is created; ended_previous_sessions (the number of in-progress sessions ended) is recorded in new_values of the new LOGIN record, and the actor is the user who logged in.
+When a login succeeds, a session row is created and LOGIN is recorded, and when the user logs out, LOGOUT is recorded in the Audit Trail (menu_code=AUTH, session_id=the session_id of this row). For IDLE_TIMEOUT/EXPIRED, where expiry is checked at the next request and the session is ended, no separate audit record is created and ended_at/end_reason of this row serve as the history; if a cleanup batch is added later, sessions ended by the batch are recorded as SYSTEM_PROCESS. FORCED endings are traced through the audit records of the account status or login method change that caused them. When a new login of the same account ends a previous session (DUPLICATE_LOGIN), no separate audit event is created; ended_previous_sessions (the number of in-progress sessions ended) is recorded in new_values of the new LOGIN record, and the actor is the user who logged in. The IdP authentication time (idp_authenticated_at) is also recorded under the same name in new_values of the LOGIN record.
 
 For looking up in-progress sessions and for forced termination, a conditional index (user_id) WHERE ended_at IS NULL is kept. The idle time limit and the maximum session time are managed as operating settings.
 
@@ -779,15 +781,15 @@ For looking up in-progress sessions and for forced termination, a conditional in
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 128 | Link ID | `link_token_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of this row | `00000000-0000-0000-0000-000000000001` |
-| 129 | User ID | `user_id` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | User who receives the link. Only account_type=HUMAN accounts are allowed | `00000000-0000-0000-0000-000000000001` |
-| 130 | Purpose | `purpose` | `varchar(30)` | N | N | - | Y | - | N | N | N | Y | SIGNATURE_PASSWORD_RESET=self-service reset of the electronic signature password, INVITATION=account invitation (rule_app_user_13), LOGIN_PASSWORD_RESET=login password reset (rule_email_link_token_6) | `SIGNATURE_PASSWORD_RESET` |
-| 131 | Token Hash | `token_hash` | `varchar(64)` | N | N | - | Y | - | Y | Y | Y | N | SHA-256 of the email link token as 64 lowercase characters. The raw token is not stored; this hash is not included in responses, exports, or Audit JSON, and Audit=N is kept | `[REDACTED_TOKEN_HASH]` |
-| 132 | Sent At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Time the link was created and the email was sent | `2026-11-04T00:00:00Z` |
-| 133 | Requested By ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | User who requested the link. For an invitation, the administrator who invited or resent; for a signature password reset, the users themselves; for a login password reset, the users themselves if they requested it, or the administrator who sent it | `00000000-0000-0000-0000-000000000001` |
-| 134 | Expires At | `expires_at` | `timestamptz` | N | N | - | Y | - | N | N | N | Y | created_at plus the validity period, which is 7 days for an invitation and 1 hour for a login or signature password reset (operating settings). The link cannot be used after this time | `2026-11-04T01:00:00Z` |
-| 135 | Used At | `used_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Time the account setup (invitation), the new login password setting (login password reset) or the new signature password setting (signature password reset) was completed through the link. Once used, the link cannot be used again; NULL if unused | `2026-11-04T00:10:00Z` |
-| 136 | Revoked At | `revoked_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Time the link was revoked by a resend or by account deactivation or lock. NULL while valid | - |
+| 129 | Link ID | `link_token_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of this row | `00000000-0000-0000-0000-000000000001` |
+| 130 | User ID | `user_id` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | User who receives the link. Only account_type=HUMAN accounts are allowed | `00000000-0000-0000-0000-000000000001` |
+| 131 | Purpose | `purpose` | `varchar(30)` | N | N | - | Y | - | N | N | N | Y | SIGNATURE_PASSWORD_RESET=self-service reset of the electronic signature password, INVITATION=account invitation (rule_app_user_13), LOGIN_PASSWORD_RESET=login password reset (rule_email_link_token_6) | `SIGNATURE_PASSWORD_RESET` |
+| 132 | Token Hash | `token_hash` | `varchar(64)` | N | N | - | Y | - | Y | Y | Y | N | SHA-256 of the email link token as 64 lowercase characters. The raw token is not stored; this hash is not included in responses, exports, or Audit JSON, and Audit=N is kept | `[REDACTED_TOKEN_HASH]` |
+| 133 | Sent At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Time the link was created and the email was sent | `2026-11-04T00:00:00Z` |
+| 134 | Requested By ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | User who requested the link. For an invitation, the administrator who invited or resent; for a signature password reset, the users themselves; for a login password reset, the users themselves if they requested it, or the administrator who sent it | `00000000-0000-0000-0000-000000000001` |
+| 135 | Expires At | `expires_at` | `timestamptz` | N | N | - | Y | - | N | N | N | Y | created_at plus the validity period, which is 7 days for an invitation and 1 hour for a login or signature password reset (operating settings). The link cannot be used after this time | `2026-11-04T01:00:00Z` |
+| 136 | Used At | `used_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Time the account setup (invitation), the new login password setting (login password reset) or the new signature password setting (signature password reset) was completed through the link. Once used, the link cannot be used again; NULL if unused | `2026-11-04T00:10:00Z` |
+| 137 | Revoked At | `revoked_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Time the link was revoked by a resend or by account deactivation or lock. NULL while valid | - |
 
 #### Constraints
 
@@ -832,15 +834,15 @@ Manages the links in account invitation emails and the links sent when users who
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 137 | Request ID | `request_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | N | Unique identifier of this row | `00000000-0000-0000-0000-000000000001` |
-| 138 | State Hash | `state_hash` | `varchar(64)` | N | N | - | Y | - | Y | Y | Y | N | Lowercase 64-character SHA-256 of the state value sent to the IdP. Used to confirm that a request returning from the IdP belongs to a login this platform started. The original is not stored and is not included in responses or exports | `[REDACTED_TOKEN_HASH]` |
-| 139 | Browser Check Hash | `browser_hash` | `varchar(64)` | N | N | - | Y | - | N | N | Y | N | Lowercase 64-character SHA-256 of the check value given as a cookie to the browser that started the login. Confirms that the returning request comes from the same browser, so that a login started by someone else cannot be finished in another person's browser. The original is not stored | `[REDACTED_TOKEN_HASH]` |
-| 140 | Nonce | `nonce` | `varchar(64)` | N | N | - | Y | - | N | N | Y | N | One-time value that confirms an IdP response belongs to this login. OIDC checks it against the same value in the ID token issued by the IdP, and SAML checks the request ID formed by prefixing this value with _ against the InResponseTo of the response. Stored as the original because the check needs it, and not included in responses or exports | `[REDACTED_NONCE]` |
-| 141 | PKCE Verifier | `code_verifier` | `varchar(128)` | N | N | - | Y | - | N | N | Y | N | PKCE code_verifier sent to the IdP when exchanging the authorization code for tokens. Stored as the original because the exchange needs it, and not included in responses or exports. It cannot be used without the authorization code and the app secret. SAML logins also generate and store it but do not use it | `[REDACTED_CODE_VERIFIER]` |
-| 142 | Invitation Link ID | `link_token_id` | `uuid` | N | Y | `email_link_token.link_token_id` | N | - | N | N | N | N | The invitation link (purpose=INVITATION, rule_sso_login_request_2) if the SSO login was started on a first entry through an invitation link. NULL for a normal login | `00000000-0000-0000-0000-000000000001` |
-| 143 | Started At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | N | Time the SSO login started and this row was created | `2026-12-24T00:00:00Z` |
-| 144 | Expires At | `expires_at` | `timestamptz` | N | N | - | Y | - | N | Y | N | N | Start time plus 10 minutes (by DB time). Cannot be used after this time | `2026-12-24T00:10:00Z` |
-| 145 | Used At | `used_at` | `timestamptz` | N | N | - | N | - | N | N | N | N | Time this row was used to check the request returning from the IdP. Once used, it cannot be used again; NULL if unused | `2026-12-24T00:01:00Z` |
+| 138 | Request ID | `request_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | N | Unique identifier of this row | `00000000-0000-0000-0000-000000000001` |
+| 139 | State Hash | `state_hash` | `varchar(64)` | N | N | - | Y | - | Y | Y | Y | N | Lowercase 64-character SHA-256 of the state value sent to the IdP. Used to confirm that a request returning from the IdP belongs to a login this platform started. The original is not stored and is not included in responses or exports | `[REDACTED_TOKEN_HASH]` |
+| 140 | Browser Check Hash | `browser_hash` | `varchar(64)` | N | N | - | Y | - | N | N | Y | N | Lowercase 64-character SHA-256 of the check value given as a cookie to the browser that started the login. Confirms that the returning request comes from the same browser, so that a login started by someone else cannot be finished in another person's browser. The original is not stored | `[REDACTED_TOKEN_HASH]` |
+| 141 | Nonce | `nonce` | `varchar(64)` | N | N | - | Y | - | N | N | Y | N | One-time value that confirms an IdP response belongs to this login. OIDC checks it against the same value in the ID token issued by the IdP, and SAML checks the request ID formed by prefixing this value with _ against the InResponseTo of the response. Stored as the original because the check needs it, and not included in responses or exports | `[REDACTED_NONCE]` |
+| 142 | PKCE Verifier | `code_verifier` | `varchar(128)` | N | N | - | Y | - | N | N | Y | N | PKCE code_verifier sent to the IdP when exchanging the authorization code for tokens. Stored as the original because the exchange needs it, and not included in responses or exports. It cannot be used without the authorization code and the app secret. SAML logins also generate and store it but do not use it | `[REDACTED_CODE_VERIFIER]` |
+| 143 | Invitation Link ID | `link_token_id` | `uuid` | N | Y | `email_link_token.link_token_id` | N | - | N | N | N | N | The invitation link (purpose=INVITATION, rule_sso_login_request_2) if the SSO login was started on a first entry through an invitation link. NULL for a normal login | `00000000-0000-0000-0000-000000000001` |
+| 144 | Started At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | N | Time the SSO login started and this row was created | `2026-12-24T00:00:00Z` |
+| 145 | Expires At | `expires_at` | `timestamptz` | N | N | - | Y | - | N | Y | N | N | Start time plus 10 minutes (by DB time). Cannot be used after this time | `2026-12-24T00:10:00Z` |
+| 146 | Used At | `used_at` | `timestamptz` | N | N | - | N | - | N | N | N | N | Time this row was used to check the request returning from the IdP. Once used, it cannot be used again; NULL if unused | `2026-12-24T00:01:00Z` |
 
 #### Constraints
 
@@ -881,21 +883,21 @@ When an SSO login starts, this row is created and the user is sent to the IdP. A
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 146 | Electronic Signature ID | `signature_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of the electronic signature record | `00000000-0000-0000-0000-000000000001` |
-| 147 | Signer ID | `signer_id` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
-| 148 | Target Table Name | `target_table_name` | `varchar(100)` | N | N | - | Y | - | N | Y | N | Y | Actual target table name. Distinguishes business item revisions, deliverable revisions, and closure requests. Inventory is identified by the system_asset PK and revision_number | `requirement` |
-| 149 | Target Record ID | `target_record_id` | `uuid` | N | N | - | Y | - | N | Y | N | Y | PK value of the record to which the signature was applied | `00000000-0000-0000-0000-000000000001` |
-| 150 | Signature Step | `signature_action` | `varchar(50)` | N | N | - | Y | - | N | N | N | Y | SUBMIT / REVIEW / APPROVE / REJECT / CANCEL / DISPOSE / CONFIG_APPLY / EXECUTE / ABORT. Records the signature meaning together with the target task. CANCEL is the withdrawal of an approval request, and ABORT is an abort of IQ/OQ/PQ test execution or the cancellation of an in-progress result correction | `APPROVE` |
-| 151 | Signature Purpose | `signature_meaning` | `varchar(200)` | N | N | - | Y | - | N | N | N | Y | Business meaning of submission / review / approval / disposal / test execution confirmation / test abort or correction cancellation. For closure requests, PROJECT_CLOSE_NORMAL or PROJECT_CLOSE_FORCED | `Final document approval` |
-| 152 | Signature Timestamp | `signed_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Timestamp at which the electronic signature was performed | `2026-08-26T16:30:00Z` |
-| 153 | Target Version | `target_version` | `varchar(100)` | N | N | - | Y | - | N | N | N | Y | Revision display version or revision number. Closure request: CLOSE-{request_version}; deviation action: ACTION-{round_number}-{revision_number}; completion report: COMPLETE-{action round}-{revision_number}; closure without re-execution: CLOSE-{action round}-{revision_number} (deviation_completion_revision). For test execution, the attempt and the result revision are identified together. | `v1.0` |
-| 154 | Signed Content Hash | `content_hash` | `varchar(64)` | N | N | - | Y | - | N | N | N | Y | Lowercase 64-character SHA-256 of the entire normalized UTF-8 JSON of signed_payload, including payload_schema_version. Must be recalculable identically from the stored original content. | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
-| 155 | Re-authentication Method | `authentication_method` | `varchar(50)` | N | N | - | Y | `'SIGNATURE_PASSWORD'` | N | N | N | Y | Re-authentication method used to verify the signer's identity when performing the electronic signature. Fixed to SIGNATURE_PASSWORD (the signature-only password in user_signature_credential), regardless of the login method (SSO/LOCAL) | `SIGNATURE_PASSWORD` |
-| 156 | Re-authentication Result | `authentication_result` | `varchar(20)` | N | N | - | Y | `'SUCCESS'` | N | N | N | Y | Result of re-authentication processing when performing the electronic signature. Fixed to SUCCESS because only successful signatures are stored in this table; failures are recorded only in audit_trail (SIGNATURE_FAILED) and user_signature_credential.failed_attempt_count | `SUCCESS` |
-| 157 | Signer Display Name | `signer_name_snapshot` | `varchar(100)` | N | N | - | Y | - | N | N | Y | Y | User name displayed on screen at the time of signing | `Gildong Hong` |
-| 158 | Signer Role | `signer_role_snapshot` | `varchar(100)` | N | N | - | Y | - | N | N | Y | Y | Role at the time of signing, such as author/reviewer/approver | `Approver` |
-| 159 | Signed Original Content Format Version | `payload_schema_version` | `varchar(50)` | N | N | - | Y | - | N | N | N | Y | Version identifying the included fields and normalization rules per target type and signature purpose | `SIGN-1` |
-| 160 | Signed Original Content | `signed_payload` | `jsonb` | N | N | - | Y | - | N | N | Y | Y | {schema_version,target,baseline_id,body,children,source_refs,files,context} as finalized by the server. Areas that do not exist for a given target are included as an empty array or NULL. Passwords and authentication secrets are excluded. | - |
+| 147 | Electronic Signature ID | `signature_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of the electronic signature record | `00000000-0000-0000-0000-000000000001` |
+| 148 | Signer ID | `signer_id` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 149 | Target Table Name | `target_table_name` | `varchar(100)` | N | N | - | Y | - | N | Y | N | Y | Actual target table name. Distinguishes business item revisions, deliverable revisions, and closure requests. Inventory is identified by the system_asset PK and revision_number | `requirement` |
+| 150 | Target Record ID | `target_record_id` | `uuid` | N | N | - | Y | - | N | Y | N | Y | PK value of the record to which the signature was applied | `00000000-0000-0000-0000-000000000001` |
+| 151 | Signature Step | `signature_action` | `varchar(50)` | N | N | - | Y | - | N | N | N | Y | SUBMIT / REVIEW / APPROVE / REJECT / CANCEL / DISPOSE / CONFIG_APPLY / EXECUTE / ABORT. Records the signature meaning together with the target task. CANCEL is the withdrawal of an approval request, and ABORT is an abort of IQ/OQ/PQ test execution or the cancellation of an in-progress result correction | `APPROVE` |
+| 152 | Signature Purpose | `signature_meaning` | `varchar(200)` | N | N | - | Y | - | N | N | N | Y | Business meaning of submission / review / approval / disposal / test execution confirmation / test abort or correction cancellation. For closure requests, PROJECT_CLOSE_NORMAL or PROJECT_CLOSE_FORCED | `Final document approval` |
+| 153 | Signature Timestamp | `signed_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Timestamp at which the electronic signature was performed | `2026-08-26T16:30:00Z` |
+| 154 | Target Version | `target_version` | `varchar(100)` | N | N | - | Y | - | N | N | N | Y | Revision display version or revision number. Closure request: CLOSE-{request_version}; deviation action: ACTION-{round_number}-{revision_number}; completion report: COMPLETE-{action round}-{revision_number}; closure without re-execution: CLOSE-{action round}-{revision_number} (deviation_completion_revision). For test execution, the attempt and the result revision are identified together. | `v1.0` |
+| 155 | Signed Content Hash | `content_hash` | `varchar(64)` | N | N | - | Y | - | N | N | N | Y | Lowercase 64-character SHA-256 of the entire normalized UTF-8 JSON of signed_payload, including payload_schema_version. Must be recalculable identically from the stored original content. | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
+| 156 | Re-authentication Method | `authentication_method` | `varchar(50)` | N | N | - | Y | `'SIGNATURE_PASSWORD'` | N | N | N | Y | Re-authentication method used to verify the signer's identity when performing the electronic signature. Fixed to SIGNATURE_PASSWORD (the signature-only password in user_signature_credential), regardless of the login method (SSO/LOCAL) | `SIGNATURE_PASSWORD` |
+| 157 | Re-authentication Result | `authentication_result` | `varchar(20)` | N | N | - | Y | `'SUCCESS'` | N | N | N | Y | Result of re-authentication processing when performing the electronic signature. Fixed to SUCCESS because only successful signatures are stored in this table; failures are recorded only in audit_trail (SIGNATURE_FAILED) and user_signature_credential.failed_attempt_count | `SUCCESS` |
+| 158 | Signer Display Name | `signer_name_snapshot` | `varchar(100)` | N | N | - | Y | - | N | N | Y | Y | User name displayed on screen at the time of signing | `Gildong Hong` |
+| 159 | Signer Role | `signer_role_snapshot` | `varchar(100)` | N | N | - | Y | - | N | N | Y | Y | Role at the time of signing, such as author/reviewer/approver | `Approver` |
+| 160 | Signed Original Content Format Version | `payload_schema_version` | `varchar(50)` | N | N | - | Y | - | N | N | N | Y | Version identifying the included fields and normalization rules per target type and signature purpose | `SIGN-1` |
+| 161 | Signed Original Content | `signed_payload` | `jsonb` | N | N | - | Y | - | N | N | Y | Y | {schema_version,target,baseline_id,body,children,source_refs,files,context} as finalized by the server. Areas that do not exist for a given target are included as an empty array or NULL. Passwords and authentication secrets are excluded. | - |
 
 #### Constraints
 
@@ -946,28 +948,28 @@ Management fields such as approval status, current revision flag, updated_at, ap
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 161 | Audit Trail ID | `audit_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of the audit trail record | `00000000-0000-0000-0000-000000000001` |
-| 162 | Actor ID | `actor_id` | `uuid` | N | Y | `app_user.user_id` | N | - | N | Y | N | Y | Required for USER actors. For SYSTEM/BATCH actors, stores the user_id of the SYSTEM account (account_type=SYSTEM); NULL is allowed only for the initial seed before the SYSTEM account is created. NULL for ANONYMOUS | `00000000-0000-0000-0000-000000000001` |
-| 163 | Action Type | `action_type` | `varchar(40)` | N | N | - | Y | - | N | Y | N | Y | CREATE, UPDATE, DELETE, EXPORT, LOGIN, LOGOUT, LOGIN_FAILED, ACCOUNT_LOCKED, PASSWORD_CHANGE, SIGNATURE_PASSWORD_SET, SIGNATURE_PASSWORD_RESET, SIGNATURE_FAILED, REPORT_GENERATE, REPORT_DOWNLOAD, REPORT_CANCEL, PROJECT_CLOSE, PROJECT_FORCE_CLOSE, SUBMIT, REVIEW, APPROVE, REJECT, CANCEL, DISPOSE, PERMISSION_CHANGE, FILE_DOWNLOAD. The recording criteria for approval workflow, disposal, and permission changes are in rule_audit_trail_11, and those for file downloads are in rule_audit_trail_12 | `REPORT_GENERATE` |
-| 164 | Target Table Name | `target_table_name` | `varchar(100)` | N | N | - | N | - | N | Y | N | Y | Actual table name of the target. NULL for events without a target row | `requirement` |
-| 165 | Target Record ID | `target_record_id` | `uuid` | N | N | - | N | - | N | Y | N | Y | Target PK. NULL for events without a target row, such as login and logout | `00000000-0000-0000-0000-000000000001` |
-| 166 | Data Before Change | `old_values` | `jsonb` | N | N | - | N | - | N | N | Y | Y | Business values before/after the change. Excludes passwords, tokens, and password_hash | `{"status": "draft"}` |
-| 167 | Data After Change | `new_values` | `jsonb` | N | N | - | N | - | N | N | Y | Y | Business values before/after the change. Excludes passwords, tokens, and password_hash | `{"status": "approved"}` |
-| 168 | Reason for Change | `reason_for_change` | `text` | N | N | - | N | - | N | N | N | Y | Reason for data change under 21 CFR Part 11 | `Corrected typos in requirement and supplemented regulation items` |
-| 169 | Client IP Address | `client_ip` | `varchar(45)` | N | N | - | N | - | N | N | Y | Y | User client IP | `192.0.2.10` |
-| 170 | Occurred At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Audit trail log creation time (UTC) | `2026-08-26T16:30:00Z` |
-| 171 | Actor Type | `actor_type` | `varchar(20)` | N | N | - | Y | `'USER'` | N | Y | N | Y | Type of actor that performed the change. Classified as USER, SYSTEM, BATCH, or ANONYMOUS; for USER, actor_id must be stored. ANONYMOUS is for events in which the actor cannot be identified, such as a login failure where the IdP identifier or the entered email matches no account | `USER` |
-| 172 | Request ID | `request_id` | `uuid` | N | N | - | N | - | N | Y | N | Y | Identifier for grouping multiple audit trail records generated by a single screen/API request as the same request | `00000000-0000-0000-0000-000000000001` |
-| 173 | Session ID | `session_id` | `uuid` | N | N | - | N | - | N | Y | N | Y | Identifier of the user login session in which the change occurred (login_session.session_id). NULL allowed for system/batch processing or requests without a session | `00000000-0000-0000-0000-000000000001` |
-| 174 | Target Document Version | `target_version` | `varchar(100)` | N | N | - | N | - | N | N | N | Y | For revision-managed documents, stores the display version at the time of the change; NULL allowed for general tables. For project closure requests and closure records, stores the same CLOSE-n version as the electronic signature | `v1.0` |
-| 175 | Target Revision Number | `target_revision_number` | `integer` | N | N | - | N | - | N | N | N | Y | For revision-managed documents, stores the numeric revision number at the time of the change; NULL allowed for general tables | `1` |
-| 176 | Request Path | `request_uri` | `varchar(500)` | N | N | - | N | - | N | N | N | Y | Screen or API request path that triggered the change. NULL allowed when there is no path, such as system/batch processing | `/api/fds/approve` |
-| 177 | Client Information | `user_agent` | `text` | N | N | - | N | - | N | N | Y | Y | Browser, operating system, or client application information used for the change request | `Sample-Client/1.0` |
-| 178 | Menu Code | `menu_code` | `varchar(50)` | N | N | - | Y | - | N | N | N | Y | INVENTORY / PROJECT / LIBRARY / ACCOUNTS / AUDIT_TRAIL / VP / VA / QIA / URS / FDS_GROUP / FRA / DQ / IQ / OQ / PQ / VSR / DASHBOARD / AUTH / SYSTEM_PROCESS. Same code system as menu permissions (access_permission_grant.menu_code); the code recorded for each table follows the area mapping in the business rules. AUDIT_TRAIL is the audit trail record view/export screen. SYSTEM_PROCESS is used only for records by non-human actors (actor_type=SYSTEM/BATCH) and covers the initial seed, scheduled batches, the file scan Worker, file link request processing, and system maintenance. The target business area is identified by target_table_name | `URS` |
-| 179 | Actor Role | `actor_role_snapshot` | `varchar(100)` | N | N | - | N | - | N | N | Y | Y | For the role filter on the audit screen and display of the role at the time | `Author` |
-| 180 | Actor Display Name | `actor_display_snapshot` | `varchar(100)` | N | N | - | N | - | N | N | Y | Y | User name at the time, displayed on the audit screen | `Gildong Hong` |
-| 181 | Changed Field | `field_path` | `text` | N | N | - | N | - | N | N | N | Y | Column/item path to display on the per-field change screen. NULL for whole-record events | `requirement_text` |
-| 182 | Project ID | `project_id` | `uuid` | N | N | - | N | - | N | Y | N | Y | Project to which the recorded target belongs. The server looks it up from the target when recording; it is not determined by request values. NULL for records that do not belong to a project, shown as "Common" on the Audit Trail screen. Like target_record_id, the audit trail does not reference business rows with a foreign key. Index (project_id, created_at) for newest-first queries by project. Value criteria are in rule_audit_trail_13 | `00000000-0000-0000-0000-000000000001` |
+| 162 | Audit Trail ID | `audit_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of the audit trail record | `00000000-0000-0000-0000-000000000001` |
+| 163 | Actor ID | `actor_id` | `uuid` | N | Y | `app_user.user_id` | N | - | N | Y | N | Y | Required for USER actors. For SYSTEM/BATCH actors, stores the user_id of the SYSTEM account (account_type=SYSTEM); NULL is allowed only for the initial seed before the SYSTEM account is created. NULL for ANONYMOUS | `00000000-0000-0000-0000-000000000001` |
+| 164 | Action Type | `action_type` | `varchar(40)` | N | N | - | Y | - | N | Y | N | Y | CREATE, UPDATE, DELETE, EXPORT, LOGIN, LOGOUT, LOGIN_FAILED, ACCOUNT_LOCKED, PASSWORD_CHANGE, SIGNATURE_PASSWORD_SET, SIGNATURE_PASSWORD_RESET, SIGNATURE_FAILED, REPORT_GENERATE, REPORT_DOWNLOAD, REPORT_CANCEL, PROJECT_CLOSE, PROJECT_FORCE_CLOSE, SUBMIT, REVIEW, APPROVE, REJECT, CANCEL, DISPOSE, PERMISSION_CHANGE, FILE_DOWNLOAD. The recording criteria for approval workflow, disposal, and permission changes are in rule_audit_trail_11, and those for file downloads are in rule_audit_trail_12 | `REPORT_GENERATE` |
+| 165 | Target Table Name | `target_table_name` | `varchar(100)` | N | N | - | N | - | N | Y | N | Y | Actual table name of the target. NULL for events without a target row | `requirement` |
+| 166 | Target Record ID | `target_record_id` | `uuid` | N | N | - | N | - | N | Y | N | Y | Target PK. NULL for events without a target row, such as login and logout | `00000000-0000-0000-0000-000000000001` |
+| 167 | Data Before Change | `old_values` | `jsonb` | N | N | - | N | - | N | N | Y | Y | Business values before/after the change. Excludes passwords, tokens, and password_hash | `{"status": "draft"}` |
+| 168 | Data After Change | `new_values` | `jsonb` | N | N | - | N | - | N | N | Y | Y | Business values before/after the change. Excludes passwords, tokens, and password_hash | `{"status": "approved"}` |
+| 169 | Reason for Change | `reason_for_change` | `text` | N | N | - | N | - | N | N | N | Y | Reason for data change under 21 CFR Part 11 | `Corrected typos in requirement and supplemented regulation items` |
+| 170 | Client IP Address | `client_ip` | `varchar(45)` | N | N | - | N | - | N | N | Y | Y | User client IP | `192.0.2.10` |
+| 171 | Occurred At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Audit trail log creation time (UTC) | `2026-08-26T16:30:00Z` |
+| 172 | Actor Type | `actor_type` | `varchar(20)` | N | N | - | Y | `'USER'` | N | Y | N | Y | Type of actor that performed the change. Classified as USER, SYSTEM, BATCH, or ANONYMOUS; for USER, actor_id must be stored. ANONYMOUS is for events in which the actor cannot be identified, such as a login failure where the IdP identifier or the entered email matches no account | `USER` |
+| 173 | Request ID | `request_id` | `uuid` | N | N | - | N | - | N | Y | N | Y | Identifier for grouping multiple audit trail records generated by a single screen/API request as the same request | `00000000-0000-0000-0000-000000000001` |
+| 174 | Session ID | `session_id` | `uuid` | N | N | - | N | - | N | Y | N | Y | Identifier of the user login session in which the change occurred (login_session.session_id). NULL allowed for system/batch processing or requests without a session | `00000000-0000-0000-0000-000000000001` |
+| 175 | Target Document Version | `target_version` | `varchar(100)` | N | N | - | N | - | N | N | N | Y | For revision-managed documents, stores the display version at the time of the change; NULL allowed for general tables. For project closure requests and closure records, stores the same CLOSE-n version as the electronic signature | `v1.0` |
+| 176 | Target Revision Number | `target_revision_number` | `integer` | N | N | - | N | - | N | N | N | Y | For revision-managed documents, stores the numeric revision number at the time of the change; NULL allowed for general tables | `1` |
+| 177 | Request Path | `request_uri` | `varchar(500)` | N | N | - | N | - | N | N | N | Y | Screen or API request path that triggered the change. NULL allowed when there is no path, such as system/batch processing | `/api/fds/approve` |
+| 178 | Client Information | `user_agent` | `text` | N | N | - | N | - | N | N | Y | Y | Browser, operating system, or client application information used for the change request | `Sample-Client/1.0` |
+| 179 | Menu Code | `menu_code` | `varchar(50)` | N | N | - | Y | - | N | N | N | Y | INVENTORY / PROJECT / LIBRARY / ACCOUNTS / AUDIT_TRAIL / VP / VA / QIA / URS / FDS_GROUP / FRA / DQ / IQ / OQ / PQ / VSR / DASHBOARD / AUTH / SYSTEM_PROCESS. Same code system as menu permissions (access_permission_grant.menu_code); the code recorded for each table follows the area mapping in the business rules. AUDIT_TRAIL is the audit trail record view/export screen. SYSTEM_PROCESS is used only for records by non-human actors (actor_type=SYSTEM/BATCH) and covers the initial seed, scheduled batches, the file scan Worker, file link request processing, and system maintenance. The target business area is identified by target_table_name | `URS` |
+| 180 | Actor Role | `actor_role_snapshot` | `varchar(100)` | N | N | - | N | - | N | N | Y | Y | For the role filter on the audit screen and display of the role at the time | `Author` |
+| 181 | Actor Display Name | `actor_display_snapshot` | `varchar(100)` | N | N | - | N | - | N | N | Y | Y | User name at the time, displayed on the audit screen | `Gildong Hong` |
+| 182 | Changed Field | `field_path` | `text` | N | N | - | N | - | N | N | N | Y | Column/item path to display on the per-field change screen. NULL for whole-record events | `requirement_text` |
+| 183 | Project ID | `project_id` | `uuid` | N | N | - | N | - | N | Y | N | Y | Project to which the recorded target belongs. The server looks it up from the target when recording; it is not determined by request values. NULL for records that do not belong to a project, shown as "Common" on the Audit Trail screen. Like target_record_id, the audit trail does not reference business rows with a foreign key. Index (project_id, created_at) for newest-first queries by project. Value criteria are in rule_audit_trail_13 | `00000000-0000-0000-0000-000000000001` |
 
 #### Constraints
 
@@ -1022,17 +1024,17 @@ Events related to the electronic signature password are recorded with user_signa
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 183 | File ID | `file_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of the attachment metadata | `00000000-0000-0000-0000-000000000001` |
-| 184 | Uploader ID | `uploader_id` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Stores the uploader for user-uploaded files, the user who requested generation for server-generated files, and the user_id of the SYSTEM account for files generated by scheduled batches | `00000000-0000-0000-0000-000000000001` |
-| 185 | Original File Name | `original_file_name` | `varchar(255)` | N | N | - | Y | - | N | N | N | Y | File name at the time of upload | `sample_document.pdf` |
-| 186 | Stored File Path | `stored_file_path` | `text` | N | N | - | Y | - | N | N | N | Y | Storage path/S3 key | `documents/2026/08/sample_001.pdf` |
-| 187 | File Category | `file_category` | `varchar(30)` | N | N | - | Y | `'ATTACHMENT'` | N | Y | N | Y | Business category of the file. ATTACHMENT, EVIDENCE, REPORT, EXPORT | `REPORT` |
-| 188 | File Size | `file_size_bytes` | `bigint` | N | N | - | Y | `0` | N | N | N | Y | File size (bytes) | `1048576` |
-| 189 | MIME Type | `mime_type` | `varchar(100)` | N | N | - | N | - | N | N | N | Y | Attachment file format. NULL allowed if unidentified | `application/pdf` |
-| 190 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record creation time (UTC) | `2026-08-26T16:30:00Z` |
-| 191 | File Content Hash | `content_hash` | `varchar(64)` | N | N | - | Y | - | N | N | N | Y | Lowercase 64-character SHA-256 of the original bytes of the stored file. Calculated and verified by the server. | - |
-| 192 | Storage Object Version | `storage_version_id` | `varchar(255)` | N | N | - | N | - | N | N | N | Y | Exact object version ID in versioned storage. NULL if versioning is not available, in which case overwriting stored_file_path is prohibited. | - |
-| 193 | File Origin | `file_origin` | `varchar(20)` | N | N | - | Y | - | N | N | N | Y | UPLOAD / SYSTEM_GENERATED. Assigned by the server based on the actual generation path; user uploads must pass the scan and be linked to the scan job. Distinct from file_category | `UPLOAD` |
+| 184 | File ID | `file_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of the attachment metadata | `00000000-0000-0000-0000-000000000001` |
+| 185 | Uploader ID | `uploader_id` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Stores the uploader for user-uploaded files, the user who requested generation for server-generated files, and the user_id of the SYSTEM account for files generated by scheduled batches | `00000000-0000-0000-0000-000000000001` |
+| 186 | Original File Name | `original_file_name` | `varchar(255)` | N | N | - | Y | - | N | N | N | Y | File name at the time of upload | `sample_document.pdf` |
+| 187 | Stored File Path | `stored_file_path` | `text` | N | N | - | Y | - | N | N | N | Y | Storage path/S3 key | `documents/2026/08/sample_001.pdf` |
+| 188 | File Category | `file_category` | `varchar(30)` | N | N | - | Y | `'ATTACHMENT'` | N | Y | N | Y | Business category of the file. ATTACHMENT, EVIDENCE, REPORT, EXPORT | `REPORT` |
+| 189 | File Size | `file_size_bytes` | `bigint` | N | N | - | Y | `0` | N | N | N | Y | File size (bytes) | `1048576` |
+| 190 | MIME Type | `mime_type` | `varchar(100)` | N | N | - | N | - | N | N | N | Y | Attachment file format. NULL allowed if unidentified | `application/pdf` |
+| 191 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record creation time (UTC) | `2026-08-26T16:30:00Z` |
+| 192 | File Content Hash | `content_hash` | `varchar(64)` | N | N | - | Y | - | N | N | N | Y | Lowercase 64-character SHA-256 of the original bytes of the stored file. Calculated and verified by the server. | - |
+| 193 | Storage Object Version | `storage_version_id` | `varchar(255)` | N | N | - | N | - | N | N | N | Y | Exact object version ID in versioned storage. NULL if versioning is not available, in which case overwriting stored_file_path is prohibited. | - |
+| 194 | File Origin | `file_origin` | `varchar(20)` | N | N | - | Y | - | N | N | N | Y | UPLOAD / SYSTEM_GENERATED. Assigned by the server based on the actual generation path; user uploads must pass the scan and be linked to the scan job. Distinct from file_category | `UPLOAD` |
 
 #### Constraints
 
@@ -1081,35 +1083,35 @@ Replacement is handled with a new file_id and a new storage object. During the r
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 194 | Scan Job ID | `scan_job_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of one scan attempt. Basis for preventing duplicate processing of queue delivery and result receipt | `00000000-0000-0000-0000-000000000001` |
-| 195 | Upload ID | `upload_id` | `uuid` | N | N | - | Y | - | N | Y | N | Y | Logical identifier of one upload, issued by the server. Retry attempts for the same original keep the same value; not an FK to a separate table | `00000000-0000-0000-0000-000000000001` |
-| 196 | Scan Attempt | `attempt_no` | `integer` | N | N | - | Y | `1` | N | Y | N | Y | 1 for the initial scan. Retries and rescans are added as the next attempt of the same upload_id; not incremented merely by receiving a duplicate message | `1` |
-| 197 | Previous Scan Job ID | `previous_scan_job_id` | `uuid` | N | Y | `file_scan_job.scan_job_id` | N | - | Y | Y | N | Y | Immediately preceding attempt for a retry or rescan. NULL for the first attempt; multiple subsequent attempts do not branch from the preceding job | `00000000-0000-0000-0000-000000000001` |
-| 198 | Project ID | `project_id` | `uuid` | N | Y | `validation_project.project_id` | N | - | N | Y | N | Y | The project, if it is a project attachment. NULL is allowed for uploads outside a project, such as original regulation content, in which case separate menu/data access permissions are verified | `00000000-0000-0000-0000-000000000001` |
-| 199 | Uploader ID | `uploaded_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | User who performed the original upload. The initial uploader is kept even on automatic retries | `00000000-0000-0000-0000-000000000001` |
-| 200 | Original File Name | `original_file_name` | `varchar(255)` | N | N | - | Y | - | N | N | N | Y | File name at the time of upload. The same value is used when registering the file asset | `design_document.pdf` |
-| 201 | Quarantine Storage Name | `storage_bucket` | `varchar(255)` | N | N | - | Y | - | N | Y | N | Y | Identifier of the bucket or storage where the original to be scanned is stored. Connection secrets and signed URLs are not stored | `upload-quarantine-example` |
-| 202 | Quarantine File Path | `stored_file_path` | `text` | N | N | - | Y | - | N | Y | N | Y | Quarantine object path unique to the upload. Not exposed as a business download path | `uploads/sample-upload/design_document.pdf` |
-| 203 | Quarantine Object Version | `storage_version_id` | `varchar(255)` | N | N | - | N | - | N | Y | N | Y | Exact object version that was scanned. NULL for storage without version support, in which case overwriting the original path is prohibited | - |
-| 204 | Original Content Hash | `content_hash` | `varchar(64)` | N | N | - | N | - | N | N | N | Y | Lowercase 64-character SHA-256 of the original bytes as confirmed by the server or trusted scan processing. NULL before confirmation; required upon completion with no threats found | - |
-| 205 | File Size | `file_size_bytes` | `bigint` | N | N | - | Y | - | N | N | N | Y | Actual byte size of the stored original | `1048576` |
-| 206 | MIME Type | `mime_type` | `varchar(100)` | N | N | - | N | - | N | N | N | Y | Confirmed file format of the original. The file type is not trusted based on user input alone. application/octet-stream if the file was scanned but its format could not be determined; NULL if not yet checked | `application/pdf` |
-| 207 | File Category | `file_category` | `varchar(30)` | N | N | - | Y | - | N | N | N | Y | ATTACHMENT / EVIDENCE / REPORT / EXPORT. Business purpose category; not used as grounds for skipping the scan | `ATTACHMENT` |
-| 208 | Job Status | `job_status` | `varchar(20)` | N | N | - | Y | `'PENDING'` | N | Y | N | Y | PENDING / PROCESSING / COMPLETED / FAILED / CANCELLED. COMPLETED means the scan has finished; whether use is allowed is determined by scan_result | `PENDING` |
-| 209 | Scan Result | `scan_result` | `varchar(30)` | N | N | - | N | - | N | Y | N | Y | NO_THREATS_FOUND / THREATS_FOUND / UNSCANNABLE. Distinguishes no threats found, threats found, and unscannable; NULL before completion or on technical failure or cancellation | `NO_THREATS_FOUND` |
-| 210 | Scan Service/Engine Name | `scanner_name` | `varchar(100)` | N | N | - | Y | - | N | N | N | Y | Identifier of the scan service or engine designated for the attempt. Not tied to a specific product | `MALWARE_SCANNER` |
-| 211 | Scan Engine Version | `scanner_version` | `varchar(100)` | N | N | - | N | - | N | N | N | Y | Engine version actually used. NULL is allowed if the scan service does not provide it | - |
-| 212 | Detection Signature Version | `signature_version` | `varchar(100)` | N | N | - | N | - | N | N | N | Y | Version of the malware detection information used for the scan. NULL is allowed if not provided | - |
-| 213 | Scan Service Request ID | `scanner_request_id` | `varchar(255)` | N | N | - | N | - | N | Y | N | Y | Execution/request identifier issued by the scan service. Used to match results against the job and the original object | - |
-| 214 | Scan Details | `scan_details` | `jsonb` | N | N | - | N | - | N | N | Y | Y | Verifiable grounds for the scan, such as provider_result (the clamd raw response with the leading stream: label removed, e.g. OK, <malware name> FOUND, ERROR; the platform judgment is in scan_result), reason_code (detailed reason for UNSCANNABLE: FORMAT_MISMATCH, ENCRYPTED, UNSUPPORTED_EXTENSION, SOURCE_MISMATCH, ENGINE_UNSCANNABLE, SIZE_LIMIT_EXCEEDED, MACRO_FOUND; carried over as the block reason in file_link_request.failure_code), format_detail (description of the format mismatch), engine_reason_code (the original reason returned by the scan engine), threat_names, and report_reference. Excludes passwords, tokens, signed URLs, and file contents | `{"provider_result":"OK","threat_names":[]}` |
-| 215 | Scan Requested By ID | `requested_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Party that requested the scan attempt. Stores the uploader (uploaded_by) for the initial attempt automatically registered right after upload, the requesting user for manual rescans, and the user_id of the SYSTEM account for automatic retries | `00000000-0000-0000-0000-000000000001` |
-| 216 | Scan Requested At | `requested_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | Y | N | Y | Time the scan attempt was registered | `2026-09-18T01:00:00Z` |
-| 217 | Scan Started At | `started_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Time the scan for the attempt started. May be NULL on failure or cancellation before execution | `2026-09-18T01:00:05Z` |
-| 218 | Scan Completed At | `completed_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Time completion, failure, or cancellation was finalized. Distinct from the file asset registration time | `2026-09-18T01:00:20Z` |
-| 219 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Last change time of the job status, scan result, or result file link | `2026-09-18T01:00:21Z` |
-| 220 | Error Code | `error_code` | `varchar(50)` | N | N | - | N | - | N | N | N | Y | Technical error code for FAILED. Values in use (a reference list, not restricted by a CHECK): SOURCE_NOT_FOUND (quarantined source not found), SOURCE_READ_FAILED (failed to read the source), SCANNER_UNAVAILABLE (could not connect to the scan engine), SCAN_TIMEOUT (scan response timed out), SCANNER_ERROR (the scan engine responded with an error), WORKER_IO_FAILED (Worker temporary file handling failed), PROCESSING_STALLED (an attempt that stayed in processing beyond the time limit (processing policy), recorded as failed by the check job). Retried automatically; if all attempts up to the maximum attempt count (processing policy) fail, the link request is blocked with file_link_request.failure_code=SCAN_FAILED. Threats found is not a technical error and is recorded in scan_result | `SCAN_TIMEOUT` |
-| 221 | Error Message | `error_message` | `text` | N | N | - | N | - | N | N | Y | Y | Detailed reason for the technical failure. Does not include secrets, signed URLs, or file contents | `Scan response timeout` |
-| 222 | Registered File ID | `result_file_id` | `uuid` | N | Y | `file_asset.file_id` | N | - | Y | Y | N | Y | File asset registered after no threats were found and the identity with the original was confirmed. NULL before registration; only one attempt is linked per upload | `00000000-0000-0000-0000-000000000001` |
+| 195 | Scan Job ID | `scan_job_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of one scan attempt. Basis for preventing duplicate processing of queue delivery and result receipt | `00000000-0000-0000-0000-000000000001` |
+| 196 | Upload ID | `upload_id` | `uuid` | N | N | - | Y | - | N | Y | N | Y | Logical identifier of one upload, issued by the server. Retry attempts for the same original keep the same value; not an FK to a separate table | `00000000-0000-0000-0000-000000000001` |
+| 197 | Scan Attempt | `attempt_no` | `integer` | N | N | - | Y | `1` | N | Y | N | Y | 1 for the initial scan. Retries and rescans are added as the next attempt of the same upload_id; not incremented merely by receiving a duplicate message | `1` |
+| 198 | Previous Scan Job ID | `previous_scan_job_id` | `uuid` | N | Y | `file_scan_job.scan_job_id` | N | - | Y | Y | N | Y | Immediately preceding attempt for a retry or rescan. NULL for the first attempt; multiple subsequent attempts do not branch from the preceding job | `00000000-0000-0000-0000-000000000001` |
+| 199 | Project ID | `project_id` | `uuid` | N | Y | `validation_project.project_id` | N | - | N | Y | N | Y | The project, if it is a project attachment. NULL is allowed for uploads outside a project, such as original regulation content, in which case separate menu/data access permissions are verified | `00000000-0000-0000-0000-000000000001` |
+| 200 | Uploader ID | `uploaded_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | User who performed the original upload. The initial uploader is kept even on automatic retries | `00000000-0000-0000-0000-000000000001` |
+| 201 | Original File Name | `original_file_name` | `varchar(255)` | N | N | - | Y | - | N | N | N | Y | File name at the time of upload. The same value is used when registering the file asset | `design_document.pdf` |
+| 202 | Quarantine Storage Name | `storage_bucket` | `varchar(255)` | N | N | - | Y | - | N | Y | N | Y | Identifier of the bucket or storage where the original to be scanned is stored. Connection secrets and signed URLs are not stored | `upload-quarantine-example` |
+| 203 | Quarantine File Path | `stored_file_path` | `text` | N | N | - | Y | - | N | Y | N | Y | Quarantine object path unique to the upload. Not exposed as a business download path | `uploads/sample-upload/design_document.pdf` |
+| 204 | Quarantine Object Version | `storage_version_id` | `varchar(255)` | N | N | - | N | - | N | Y | N | Y | Exact object version that was scanned. NULL for storage without version support, in which case overwriting the original path is prohibited | - |
+| 205 | Original Content Hash | `content_hash` | `varchar(64)` | N | N | - | N | - | N | N | N | Y | Lowercase 64-character SHA-256 of the original bytes as confirmed by the server or trusted scan processing. NULL before confirmation; required upon completion with no threats found | - |
+| 206 | File Size | `file_size_bytes` | `bigint` | N | N | - | Y | - | N | N | N | Y | Actual byte size of the stored original | `1048576` |
+| 207 | MIME Type | `mime_type` | `varchar(100)` | N | N | - | N | - | N | N | N | Y | Confirmed file format of the original. The file type is not trusted based on user input alone. application/octet-stream if the file was scanned but its format could not be determined; NULL if not yet checked | `application/pdf` |
+| 208 | File Category | `file_category` | `varchar(30)` | N | N | - | Y | - | N | N | N | Y | ATTACHMENT / EVIDENCE / REPORT / EXPORT. Business purpose category; not used as grounds for skipping the scan | `ATTACHMENT` |
+| 209 | Job Status | `job_status` | `varchar(20)` | N | N | - | Y | `'PENDING'` | N | Y | N | Y | PENDING / PROCESSING / COMPLETED / FAILED / CANCELLED. COMPLETED means the scan has finished; whether use is allowed is determined by scan_result | `PENDING` |
+| 210 | Scan Result | `scan_result` | `varchar(30)` | N | N | - | N | - | N | Y | N | Y | NO_THREATS_FOUND / THREATS_FOUND / UNSCANNABLE. Distinguishes no threats found, threats found, and unscannable; NULL before completion or on technical failure or cancellation | `NO_THREATS_FOUND` |
+| 211 | Scan Service/Engine Name | `scanner_name` | `varchar(100)` | N | N | - | Y | - | N | N | N | Y | Identifier of the scan service or engine designated for the attempt. Not tied to a specific product | `MALWARE_SCANNER` |
+| 212 | Scan Engine Version | `scanner_version` | `varchar(100)` | N | N | - | N | - | N | N | N | Y | Engine version actually used. NULL is allowed if the scan service does not provide it | - |
+| 213 | Detection Signature Version | `signature_version` | `varchar(100)` | N | N | - | N | - | N | N | N | Y | Version of the malware detection information used for the scan. NULL is allowed if not provided | - |
+| 214 | Scan Service Request ID | `scanner_request_id` | `varchar(255)` | N | N | - | N | - | N | Y | N | Y | Execution/request identifier issued by the scan service. Used to match results against the job and the original object | - |
+| 215 | Scan Details | `scan_details` | `jsonb` | N | N | - | N | - | N | N | Y | Y | Verifiable grounds for the scan, such as provider_result (the clamd raw response with the leading stream: label removed, e.g. OK, <malware name> FOUND, ERROR; the platform judgment is in scan_result), reason_code (detailed reason for UNSCANNABLE: FORMAT_MISMATCH, ENCRYPTED, UNSUPPORTED_EXTENSION, SOURCE_MISMATCH, ENGINE_UNSCANNABLE, SIZE_LIMIT_EXCEEDED, MACRO_FOUND; carried over as the block reason in file_link_request.failure_code), format_detail (description of the format mismatch), engine_reason_code (the original reason returned by the scan engine), threat_names, and report_reference. Excludes passwords, tokens, signed URLs, and file contents | `{"provider_result":"OK","threat_names":[]}` |
+| 216 | Scan Requested By ID | `requested_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Party that requested the scan attempt. Stores the uploader (uploaded_by) for the initial attempt automatically registered right after upload, the requesting user for manual rescans, and the user_id of the SYSTEM account for automatic retries | `00000000-0000-0000-0000-000000000001` |
+| 217 | Scan Requested At | `requested_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | Y | N | Y | Time the scan attempt was registered | `2026-09-18T01:00:00Z` |
+| 218 | Scan Started At | `started_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Time the scan for the attempt started. May be NULL on failure or cancellation before execution | `2026-09-18T01:00:05Z` |
+| 219 | Scan Completed At | `completed_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Time completion, failure, or cancellation was finalized. Distinct from the file asset registration time | `2026-09-18T01:00:20Z` |
+| 220 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Last change time of the job status, scan result, or result file link | `2026-09-18T01:00:21Z` |
+| 221 | Error Code | `error_code` | `varchar(50)` | N | N | - | N | - | N | N | N | Y | Technical error code for FAILED. Values in use (a reference list, not restricted by a CHECK): SOURCE_NOT_FOUND (quarantined source not found), SOURCE_READ_FAILED (failed to read the source), SCANNER_UNAVAILABLE (could not connect to the scan engine), SCAN_TIMEOUT (scan response timed out), SCANNER_ERROR (the scan engine responded with an error), WORKER_IO_FAILED (Worker temporary file handling failed), PROCESSING_STALLED (an attempt that stayed in processing beyond the time limit (processing policy), recorded as failed by the check job). Retried automatically; if all attempts up to the maximum attempt count (processing policy) fail, the link request is blocked with file_link_request.failure_code=SCAN_FAILED. Threats found is not a technical error and is recorded in scan_result | `SCAN_TIMEOUT` |
+| 222 | Error Message | `error_message` | `text` | N | N | - | N | - | N | N | Y | Y | Detailed reason for the technical failure. Does not include secrets, signed URLs, or file contents | `Scan response timeout` |
+| 223 | Registered File ID | `result_file_id` | `uuid` | N | Y | `file_asset.file_id` | N | - | Y | Y | N | Y | File asset registered after no threats were found and the identity with the original was confirmed. NULL before registration; only one attempt is linked per upload | `00000000-0000-0000-0000-000000000001` |
 
 #### Constraints
 
@@ -1176,18 +1178,18 @@ Replacement is handled with a new file_id and a new storage object. During the r
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 223 | Evidence Link ID | `evidence_link_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of a link between a document/test item and an evidence file. Duplicates of (project_id, file_id, target_entity_type, target_entity_id, evidence_type) are not allowed among rows where deleted_at IS NULL. | `00000000-0000-0000-0000-000000000001` |
-| 224 | Project ID | `project_id` | `uuid` | N | Y | `validation_project.project_id` | Y | - | N | Y | N | Y | ID of the project to which the evidence link belongs | `00000000-0000-0000-0000-000000000001` |
-| 225 | File ID | `file_id` | `uuid` | N | Y | `file_asset.file_id` | Y | - | N | Y | N | Y | ID of the linked evidence file | `00000000-0000-0000-0000-000000000001` |
-| 226 | Target Entity Type | `target_entity_type` | `varchar(50)` | N | N | - | Y | - | N | Y | N | Y | REQUIREMENT / FDS_SPEC / DDS_SPEC / VP_PLAN / QIA_MODULE_ITEM / VENDOR_AUDIT / DQ_ITEM / FRA_ITEM / IQ_ITEM / OQ_ITEM / PQ_ITEM / IQ_EXECUTION / OQ_EXECUTION / PQ_EXECUTION / IQ_STEP_EXECUTION / OQ_STEP_EXECUTION / PQ_STEP_EXECUTION / VSR_ASSESSMENT / DEVIATION / DELIVERABLE_REVISION | `IQ_STEP_EXECUTION` |
-| 227 | Target Entity ID | `target_entity_id` | `uuid` | N | N | - | Y | - | N | Y | N | Y | PK value of the table corresponding to target_entity_type. No physical FK is set because this is a polymorphic reference | `00000000-0000-0000-0000-000000000001` |
-| 228 | Evidence Type | `evidence_type` | `varchar(50)` | N | N | - | Y | `'TEST_RESULT'` | N | Y | N | Y | TEST_RESULT, SCREENSHOT, LOG, REPORT, APPROVAL_DOCUMENT | `TEST_RESULT` |
-| 229 | Evidence Description | `description` | `text` | N | N | - | N | - | N | N | N | Y | Content of the evidence file and purpose of the link | `Screen capture of IQ execution results` |
-| 230 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Evidence link creation time (UTC) | `2026-09-01T10:00:00Z` |
-| 231 | Author ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | ID of the user who created the evidence link | `00000000-0000-0000-0000-000000000001` |
-| 232 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Evidence link last update time (UTC) | `2026-09-01T10:00:00Z` |
-| 233 | Updated By ID | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | ID of the user who last updated the evidence link | `00000000-0000-0000-0000-000000000001` |
-| 234 | Deleted At | `deleted_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Soft-deletion time of the evidence link | `2026-09-02T10:00:00Z` |
+| 224 | Evidence Link ID | `evidence_link_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of a link between a document/test item and an evidence file. Duplicates of (project_id, file_id, target_entity_type, target_entity_id, evidence_type) are not allowed among rows where deleted_at IS NULL. | `00000000-0000-0000-0000-000000000001` |
+| 225 | Project ID | `project_id` | `uuid` | N | Y | `validation_project.project_id` | Y | - | N | Y | N | Y | ID of the project to which the evidence link belongs | `00000000-0000-0000-0000-000000000001` |
+| 226 | File ID | `file_id` | `uuid` | N | Y | `file_asset.file_id` | Y | - | N | Y | N | Y | ID of the linked evidence file | `00000000-0000-0000-0000-000000000001` |
+| 227 | Target Entity Type | `target_entity_type` | `varchar(50)` | N | N | - | Y | - | N | Y | N | Y | REQUIREMENT / FDS_SPEC / DDS_SPEC / VP_PLAN / QIA_MODULE_ITEM / VENDOR_AUDIT / DQ_ITEM / FRA_ITEM / IQ_ITEM / OQ_ITEM / PQ_ITEM / IQ_EXECUTION / OQ_EXECUTION / PQ_EXECUTION / IQ_STEP_EXECUTION / OQ_STEP_EXECUTION / PQ_STEP_EXECUTION / VSR_ASSESSMENT / DEVIATION / DELIVERABLE_REVISION | `IQ_STEP_EXECUTION` |
+| 228 | Target Entity ID | `target_entity_id` | `uuid` | N | N | - | Y | - | N | Y | N | Y | PK value of the table corresponding to target_entity_type. No physical FK is set because this is a polymorphic reference | `00000000-0000-0000-0000-000000000001` |
+| 229 | Evidence Type | `evidence_type` | `varchar(50)` | N | N | - | Y | `'TEST_RESULT'` | N | Y | N | Y | TEST_RESULT, SCREENSHOT, LOG, REPORT, APPROVAL_DOCUMENT | `TEST_RESULT` |
+| 230 | Evidence Description | `description` | `text` | N | N | - | N | - | N | N | N | Y | Content of the evidence file and purpose of the link | `Screen capture of IQ execution results` |
+| 231 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Evidence link creation time (UTC) | `2026-09-01T10:00:00Z` |
+| 232 | Author ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | ID of the user who created the evidence link | `00000000-0000-0000-0000-000000000001` |
+| 233 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Evidence link last update time (UTC) | `2026-09-01T10:00:00Z` |
+| 234 | Updated By ID | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | ID of the user who last updated the evidence link | `00000000-0000-0000-0000-000000000001` |
+| 235 | Deleted At | `deleted_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Soft-deletion time of the evidence link | `2026-09-02T10:00:00Z` |
 
 #### Constraints
 
@@ -1228,24 +1230,24 @@ When IQ/OQ/PQ step evidence or a VA attachment is newly uploaded, it is first re
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 235 | Link Request ID | `link_request_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of the file link request | `00000000-0000-0000-0000-000000000001` |
-| 236 | Upload ID | `upload_id` | `uuid` | N | N | - | Y | - | N | Y | N | Y | file_scan_job.upload_id. Because scan_job_id changes on rescan, the request is made per upload rather than per scan attempt. It is not a table key, so no physical FK is defined | `00000000-0000-0000-0000-000000000001` |
-| 237 | Project ID | `project_id` | `uuid` | N | Y | `validation_project.project_id` | Y | - | N | Y | N | Y | Project to which the link target belongs | `00000000-0000-0000-0000-000000000001` |
-| 238 | Link Kind | `link_kind` | `varchar(20)` | N | N | - | Y | - | N | N | N | Y | EVIDENCE=create an evidence_link row, PRIMARY_FILE=fill in the file_id of the target row | `EVIDENCE` |
-| 239 | Target Entity Type | `target_entity_type` | `varchar(50)` | N | N | - | Y | - | N | Y | N | Y | EVIDENCE: IQ_STEP_EXECUTION / OQ_STEP_EXECUTION / PQ_STEP_EXECUTION / VENDOR_AUDIT. PRIMARY_FILE: FDS_SPEC / DDS_SPEC | `IQ_STEP_EXECUTION` |
-| 240 | Target Entity ID | `target_entity_id` | `uuid` | N | N | - | Y | - | N | Y | N | Y | PK of the target row. No physical FK because this is a polymorphic reference (same approach as evidence_link) | `00000000-0000-0000-0000-000000000001` |
-| 241 | Evidence Type | `evidence_type` | `varchar(50)` | N | N | - | N | - | N | N | N | Y | Required for EVIDENCE; same value as evidence_link.evidence_type (REPORT for VA attachments). NULL for PRIMARY_FILE | `TEST_RESULT` |
-| 242 | Evidence Description | `description` | `text` | N | N | - | N | - | N | N | N | Y | Used only for EVIDENCE and moved to evidence_link.description when linked. NULL for PRIMARY_FILE | `Screen capture of IQ step 3 results` |
-| 243 | Request Status | `request_status` | `varchar(20)` | N | N | - | Y | `'WAITING'` | N | Y | N | Y | WAITING=awaiting scan, LINKED=link completed, BLOCKED=blocked by the scan (no file_asset), FAILED=the file passed but linking failed (target locked, etc.), CANCELLED=cancelled by the user or target draft deleted | `WAITING` |
-| 244 | Linked File ID | `file_id` | `uuid` | N | Y | `file_asset.file_id` | N | - | N | Y | N | Y | File that passed the scan and was linked. Required for LINKED | `00000000-0000-0000-0000-000000000001` |
-| 245 | Created Evidence Link ID | `evidence_link_id` | `uuid` | N | Y | `evidence_link.evidence_link_id` | N | - | N | Y | N | Y | evidence_link row created by linking as EVIDENCE. Required when EVIDENCE and LINKED | `00000000-0000-0000-0000-000000000001` |
-| 246 | Linked At | `linked_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Time the link to the business target was completed. Required for LINKED | `2026-09-01T10:05:00Z` |
-| 247 | Failure Reason Code | `failure_code` | `varchar(50)` | N | N | - | N | - | N | N | N | Y | Block/failure reason code. BLOCKED (the file did not pass the scan and must be uploaded again): THREATS_FOUND, ENCRYPTED, FORMAT_MISMATCH, UNSUPPORTED_EXTENSION, SOURCE_MISMATCH, ENGINE_UNSCANNABLE, SIZE_LIMIT_EXCEEDED, MACRO_FOUND, SCAN_FAILED, SCAN_CANCELLED. FAILED (the file is valid but could not be linked to the business target): TARGET_NOT_FOUND, TARGET_LOCKED, FILE_NOT_FOUND, FILE_PROJECT_MISMATCH, FILE_CATEGORY_MISMATCH. Required for BLOCKED/FAILED and used as the reason shown to the user on screen (ck_file_link_failure_code) | - |
-| 248 | Failure Reason | `failure_message` | `text` | N | N | - | N | - | N | N | N | Y | Description of the block/failure reason | - |
-| 249 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Request creation time (UTC) | `2026-09-01T10:00:00Z` |
-| 250 | Requester ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | User who made the request. Must be the same as the user who uploaded the file | `00000000-0000-0000-0000-000000000001` |
-| 251 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Request last update time (UTC) | `2026-09-01T10:05:00Z` |
-| 252 | Updated By ID | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Party that last changed the request status. The user_id of the SYSTEM account if changed by the Worker | `00000000-0000-0000-0000-000000000001` |
+| 236 | Link Request ID | `link_request_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of the file link request | `00000000-0000-0000-0000-000000000001` |
+| 237 | Upload ID | `upload_id` | `uuid` | N | N | - | Y | - | N | Y | N | Y | file_scan_job.upload_id. Because scan_job_id changes on rescan, the request is made per upload rather than per scan attempt. It is not a table key, so no physical FK is defined | `00000000-0000-0000-0000-000000000001` |
+| 238 | Project ID | `project_id` | `uuid` | N | Y | `validation_project.project_id` | Y | - | N | Y | N | Y | Project to which the link target belongs | `00000000-0000-0000-0000-000000000001` |
+| 239 | Link Kind | `link_kind` | `varchar(20)` | N | N | - | Y | - | N | N | N | Y | EVIDENCE=create an evidence_link row, PRIMARY_FILE=fill in the file_id of the target row | `EVIDENCE` |
+| 240 | Target Entity Type | `target_entity_type` | `varchar(50)` | N | N | - | Y | - | N | Y | N | Y | EVIDENCE: IQ_STEP_EXECUTION / OQ_STEP_EXECUTION / PQ_STEP_EXECUTION / VENDOR_AUDIT. PRIMARY_FILE: FDS_SPEC / DDS_SPEC | `IQ_STEP_EXECUTION` |
+| 241 | Target Entity ID | `target_entity_id` | `uuid` | N | N | - | Y | - | N | Y | N | Y | PK of the target row. No physical FK because this is a polymorphic reference (same approach as evidence_link) | `00000000-0000-0000-0000-000000000001` |
+| 242 | Evidence Type | `evidence_type` | `varchar(50)` | N | N | - | N | - | N | N | N | Y | Required for EVIDENCE; same value as evidence_link.evidence_type (REPORT for VA attachments). NULL for PRIMARY_FILE | `TEST_RESULT` |
+| 243 | Evidence Description | `description` | `text` | N | N | - | N | - | N | N | N | Y | Used only for EVIDENCE and moved to evidence_link.description when linked. NULL for PRIMARY_FILE | `Screen capture of IQ step 3 results` |
+| 244 | Request Status | `request_status` | `varchar(20)` | N | N | - | Y | `'WAITING'` | N | Y | N | Y | WAITING=awaiting scan, LINKED=link completed, BLOCKED=blocked by the scan (no file_asset), FAILED=the file passed but linking failed (target locked, etc.), CANCELLED=cancelled by the user or target draft deleted | `WAITING` |
+| 245 | Linked File ID | `file_id` | `uuid` | N | Y | `file_asset.file_id` | N | - | N | Y | N | Y | File that passed the scan and was linked. Required for LINKED | `00000000-0000-0000-0000-000000000001` |
+| 246 | Created Evidence Link ID | `evidence_link_id` | `uuid` | N | Y | `evidence_link.evidence_link_id` | N | - | N | Y | N | Y | evidence_link row created by linking as EVIDENCE. Required when EVIDENCE and LINKED | `00000000-0000-0000-0000-000000000001` |
+| 247 | Linked At | `linked_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Time the link to the business target was completed. Required for LINKED | `2026-09-01T10:05:00Z` |
+| 248 | Failure Reason Code | `failure_code` | `varchar(50)` | N | N | - | N | - | N | N | N | Y | Block/failure reason code. BLOCKED (the file did not pass the scan and must be uploaded again): THREATS_FOUND, ENCRYPTED, FORMAT_MISMATCH, UNSUPPORTED_EXTENSION, SOURCE_MISMATCH, ENGINE_UNSCANNABLE, SIZE_LIMIT_EXCEEDED, MACRO_FOUND, SCAN_FAILED, SCAN_CANCELLED. FAILED (the file is valid but could not be linked to the business target): TARGET_NOT_FOUND, TARGET_LOCKED, FILE_NOT_FOUND, FILE_PROJECT_MISMATCH, FILE_CATEGORY_MISMATCH. Required for BLOCKED/FAILED and used as the reason shown to the user on screen (ck_file_link_failure_code) | - |
+| 249 | Failure Reason | `failure_message` | `text` | N | N | - | N | - | N | N | N | Y | Description of the block/failure reason | - |
+| 250 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Request creation time (UTC) | `2026-09-01T10:00:00Z` |
+| 251 | Requester ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | User who made the request. Must be the same as the user who uploaded the file | `00000000-0000-0000-0000-000000000001` |
+| 252 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Request last update time (UTC) | `2026-09-01T10:05:00Z` |
+| 253 | Updated By ID | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Party that last changed the request status. The user_id of the SYSTEM account if changed by the Worker | `00000000-0000-0000-0000-000000000001` |
 
 #### Constraints
 
@@ -1296,38 +1298,38 @@ When carrying existing evidence over to a new revision during a revision, or att
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 253 | System ID | `system_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique system identifier | `00000000-0000-0000-0000-000000000001` |
-| 254 | Organization ID | `organization_id` | `uuid` | N | Y | `organization.organization_id` | Y | - | N | Y | N | Y | Customer company or operating organization to which the system/equipment belongs | `00000000-0000-0000-0000-000000000001` |
-| 255 | Management Number | `management_number` | `varchar(100)` | N | N | - | Y | - | N | Y | N | Y | Asset/equipment management number | `EQ-MES-2024-001` |
-| 256 | System Name | `system_name` | `varchar(200)` | N | N | - | Y | - | N | N | N | Y | System/equipment name | `Sample System` |
-| 257 | Major Category | `major_category` | `varchar(100)` | N | N | - | Y | - | N | N | N | Y | Major category name from validation_category. Stores the name without linking to the category table | `Computerized systems` |
-| 258 | Middle Category | `middle_category` | `varchar(100)` | N | N | - | Y | - | N | N | N | Y | Middle category name from validation_category, belonging to the middle category | `Laboratory analysis management` |
-| 259 | Sub Category | `target_type` | `varchar(100)` | N | N | - | Y | - | N | N | N | Y | Sub category name from validation_category, belonging to the selected middle category | `LIMS` |
-| 260 | Formal Name | `formal_name` | `varchar(300)` | N | N | - | N | - | N | N | N | Y | Full name of the system for the sub category. Optional, entered after choosing the sub category; NULL if not entered | `Laboratory Information Management System` |
-| 261 | Responsible Department | `department_name` | `varchar(100)` | N | N | - | Y | - | N | N | N | Y | Department responsible for management/operation | `Production Engineering Team` |
-| 262 | Installation Location | `location` | `varchar(200)` | N | N | - | Y | - | N | N | N | Y | Physical/logical installation location | `Server room, Building A, 3F` |
-| 263 | Vendor | `vendor` | `varchar(100)` | N | N | - | Y | - | N | N | N | Y | Equipment/system vendor name | `Sample Vendor` |
-| 264 | Model Name | `model_name` | `varchar(100)` | N | N | - | Y | - | N | N | N | Y | Equipment/system model name | `FillMaster 500` |
-| 265 | Remarks | `remarks` | `text` | N | N | - | N | - | N | N | N | Y | Other notes entered in step 1 (basic information) of the creation screen. Optional | - |
-| 266 | Purpose of Use | `description` | `text` | N | N | - | Y | - | N | N | N | Y | What the system is used for (e.g. a system that manages laboratory samples and raw data together). A required input on the creation screen | `Production process data collection and control` |
-| 267 | Introduction Type | `introduction_type` | `varchar(50)` | N | N | - | Y | - | N | N | N | Y | How the system is introduced. COMMERCIAL_PACKAGE=commercial package, SAAS_SUBSCRIPTION=SaaS subscription, IN_HOUSE_DEVELOPMENT=in-house development, EXISTING_SYSTEM_EXTENSION=extension of an existing system | `COMMERCIAL_PACKAGE` |
-| 268 | Build Structure | `build_structure` | `text` | N | N | - | N | - | N | N | N | Y | How the system is built, e.g. when the solution provider and the implementer differ | - |
-| 269 | Existing System Status | `existing_system_status` | `text` | N | N | - | N | - | N | N | N | Y | Whether the existing system has already been validated, and the configuration added or changed this time | - |
-| 270 | Components | `components` | `text` | N | N | - | N | - | N | N | N | Y | Servers, PCs, equipment and software, with their specifications and identification numbers | - |
-| 271 | Functional Modules | `functional_modules` | `text` | N | N | - | N | - | N | N | N | Y | Business functions the system provides (e.g. sample receipt, test results, raw data management) | - |
-| 272 | Interfaced Systems | `interfaces` | `text` | N | N | - | N | - | N | N | N | Y | Connected systems and equipment and the confirmed data exchanged with them (e.g. receiving ERP material masters, sending test results) | - |
-| 273 | CS Included | `is_cs_included` | `boolean` | N | N | - | Y | `TRUE` | N | N | N | Y | Whether a computerized system is included | `TRUE` |
-| 274 | Software Version | `software_version` | `varchar(100)` | N | N | - | N | - | N | N | N | Y | Software version of the computerized system. Distinct from the inventory revision number. | `4.8.2` |
-| 275 | Inventory Revision Number | `revision_number` | `integer` | N | N | - | Y | `1` | N | N | N | Y | Integer version incremented by the revision function. Separate from the software version | `2` |
-| 276 | GAMP Category | `gamp_category` | `varchar(50)` | N | N | - | N | - | N | N | N | Y | Screen selection value CATEGORY_1/CATEGORY_3/CATEGORY_4/CATEGORY_5 (GAMP 5 software categories: 1=infrastructure software, 3=non-configured products, 4=configured products, 5=custom applications). Category 2 was retired in GAMP 5 and is not used. NULL if not selected | `CATEGORY_4` |
-| 277 | GxP Applicability | `gxp_applicability` | `varchar(20)` | N | N | - | N | - | N | N | N | Y | APPLICABLE=applicable, NOT_APPLICABLE=not applicable. NULL if not selected | `APPLICABLE` |
-| 278 | Part 11 Applicability | `part11_applicability` | `varchar(20)` | N | N | - | N | - | N | N | N | Y | APPLICABLE=applicable, NOT_APPLICABLE=not applicable. NULL if not selected | `APPLICABLE` |
-| 279 | Approval Status | `approval_status` | `varchar(30)` | N | N | - | Y | `'DRAFT'` | N | N | N | Y | DRAFT=being drafted, REVIEW=under review, APPROVAL=under approval, APPROVED=approved, REAPPROVAL_REQUIRED=re-approval required, REJECTED=rejected, CANCELLED=cancelled. Modifications after REJECTED or CANCELLED are handled as a new revision with an incremented revision_number | `DRAFT` |
-| 280 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record creation time (UTC) | `2026-08-25T00:00:00Z` |
-| 281 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record last update time (UTC) | `2026-08-25T00:00:00Z` |
-| 282 | In-use/Disposal Status | `lifecycle_status` | `varchar(20)` | N | N | - | Y | `'ACTIVE'` | N | N | N | Y | ACTIVE=in use, DISPOSED=disposed. Separate from the approval status | `ACTIVE` |
-| 283 | Disposed At | `disposed_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Time the disposal electronic signature was completed | `2026-09-01T00:00:00Z` |
-| 284 | Disposal Reason | `disposal_reason` | `text` | N | N | - | N | - | N | N | N | Y | Reason entered on the disposal screen | - |
+| 254 | System ID | `system_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique system identifier | `00000000-0000-0000-0000-000000000001` |
+| 255 | Organization ID | `organization_id` | `uuid` | N | Y | `organization.organization_id` | Y | - | N | Y | N | Y | Customer company or operating organization to which the system/equipment belongs | `00000000-0000-0000-0000-000000000001` |
+| 256 | Management Number | `management_number` | `varchar(100)` | N | N | - | Y | - | N | Y | N | Y | Asset/equipment management number | `EQ-MES-2024-001` |
+| 257 | System Name | `system_name` | `varchar(200)` | N | N | - | Y | - | N | N | N | Y | System/equipment name | `Sample System` |
+| 258 | Major Category | `major_category` | `varchar(100)` | N | N | - | Y | - | N | N | N | Y | Major category name from validation_category. Stores the name without linking to the category table | `Computerized systems` |
+| 259 | Middle Category | `middle_category` | `varchar(100)` | N | N | - | Y | - | N | N | N | Y | Middle category name from validation_category, belonging to the middle category | `Laboratory analysis management` |
+| 260 | Sub Category | `target_type` | `varchar(100)` | N | N | - | Y | - | N | N | N | Y | Sub category name from validation_category, belonging to the selected middle category | `LIMS` |
+| 261 | Formal Name | `formal_name` | `varchar(300)` | N | N | - | N | - | N | N | N | Y | Full name of the system for the sub category. Optional, entered after choosing the sub category; NULL if not entered | `Laboratory Information Management System` |
+| 262 | Responsible Department | `department_name` | `varchar(100)` | N | N | - | Y | - | N | N | N | Y | Department responsible for management/operation | `Production Engineering Team` |
+| 263 | Installation Location | `location` | `varchar(200)` | N | N | - | Y | - | N | N | N | Y | Physical/logical installation location | `Server room, Building A, 3F` |
+| 264 | Vendor | `vendor` | `varchar(100)` | N | N | - | Y | - | N | N | N | Y | Equipment/system vendor name | `Sample Vendor` |
+| 265 | Model Name | `model_name` | `varchar(100)` | N | N | - | Y | - | N | N | N | Y | Equipment/system model name | `FillMaster 500` |
+| 266 | Remarks | `remarks` | `text` | N | N | - | N | - | N | N | N | Y | Other notes entered in step 1 (basic information) of the creation screen. Optional | - |
+| 267 | Purpose of Use | `description` | `text` | N | N | - | Y | - | N | N | N | Y | What the system is used for (e.g. a system that manages laboratory samples and raw data together). A required input on the creation screen | `Production process data collection and control` |
+| 268 | Introduction Type | `introduction_type` | `varchar(50)` | N | N | - | Y | - | N | N | N | Y | How the system is introduced. COMMERCIAL_PACKAGE=commercial package, SAAS_SUBSCRIPTION=SaaS subscription, IN_HOUSE_DEVELOPMENT=in-house development, EXISTING_SYSTEM_EXTENSION=extension of an existing system | `COMMERCIAL_PACKAGE` |
+| 269 | Build Structure | `build_structure` | `text` | N | N | - | N | - | N | N | N | Y | How the system is built, e.g. when the solution provider and the implementer differ | - |
+| 270 | Existing System Status | `existing_system_status` | `text` | N | N | - | N | - | N | N | N | Y | Whether the existing system has already been validated, and the configuration added or changed this time | - |
+| 271 | Components | `components` | `text` | N | N | - | N | - | N | N | N | Y | Servers, PCs, equipment and software, with their specifications and identification numbers | - |
+| 272 | Functional Modules | `functional_modules` | `text` | N | N | - | N | - | N | N | N | Y | Business functions the system provides (e.g. sample receipt, test results, raw data management) | - |
+| 273 | Interfaced Systems | `interfaces` | `text` | N | N | - | N | - | N | N | N | Y | Connected systems and equipment and the confirmed data exchanged with them (e.g. receiving ERP material masters, sending test results) | - |
+| 274 | CS Included | `is_cs_included` | `boolean` | N | N | - | Y | `TRUE` | N | N | N | Y | Whether a computerized system is included | `TRUE` |
+| 275 | Software Version | `software_version` | `varchar(100)` | N | N | - | N | - | N | N | N | Y | Software version of the computerized system. Distinct from the inventory revision number. | `4.8.2` |
+| 276 | Inventory Revision Number | `revision_number` | `integer` | N | N | - | Y | `1` | N | N | N | Y | Integer version incremented by the revision function. Separate from the software version | `2` |
+| 277 | GAMP Category | `gamp_category` | `varchar(50)` | N | N | - | N | - | N | N | N | Y | Screen selection value CATEGORY_1/CATEGORY_3/CATEGORY_4/CATEGORY_5 (GAMP 5 software categories: 1=infrastructure software, 3=non-configured products, 4=configured products, 5=custom applications). Category 2 was retired in GAMP 5 and is not used. NULL if not selected | `CATEGORY_4` |
+| 278 | GxP Applicability | `gxp_applicability` | `varchar(20)` | N | N | - | N | - | N | N | N | Y | APPLICABLE=applicable, NOT_APPLICABLE=not applicable. NULL if not selected | `APPLICABLE` |
+| 279 | Part 11 Applicability | `part11_applicability` | `varchar(20)` | N | N | - | N | - | N | N | N | Y | APPLICABLE=applicable, NOT_APPLICABLE=not applicable. NULL if not selected | `APPLICABLE` |
+| 280 | Approval Status | `approval_status` | `varchar(30)` | N | N | - | Y | `'DRAFT'` | N | N | N | Y | DRAFT=being drafted, REVIEW=under review, APPROVAL=under approval, APPROVED=approved, REAPPROVAL_REQUIRED=re-approval required, REJECTED=rejected, CANCELLED=cancelled. Modifications after REJECTED or CANCELLED are handled as a new revision with an incremented revision_number | `DRAFT` |
+| 281 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record creation time (UTC) | `2026-08-25T00:00:00Z` |
+| 282 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record last update time (UTC) | `2026-08-25T00:00:00Z` |
+| 283 | In-use/Disposal Status | `lifecycle_status` | `varchar(20)` | N | N | - | Y | `'ACTIVE'` | N | N | N | Y | ACTIVE=in use, DISPOSED=disposed. Separate from the approval status | `ACTIVE` |
+| 284 | Disposed At | `disposed_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Time the disposal electronic signature was completed | `2026-09-01T00:00:00Z` |
+| 285 | Disposal Reason | `disposal_reason` | `text` | N | N | - | N | - | N | N | N | Y | Reason entered on the disposal screen | - |
 
 #### Constraints
 
@@ -1377,18 +1379,18 @@ Modifications to business fields that have been approved, rejected or cancelled 
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 285 | Inventory History ID | `system_revision_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of this row | `00000000-0000-0000-0000-000000000001` |
-| 286 | System ID | `system_id` | `uuid` | N | Y | `system_asset.system_id` | Y | - | N | Y | N | Y | References system_asset.system_id | `00000000-0000-0000-0000-000000000001` |
-| 287 | Revision Number | `revision_number` | `integer` | N | N | - | Y | - | N | N | N | Y | Inventory revision number at the time of processing | `2` |
-| 288 | Action Type | `action_type` | `varchar(20)` | N | N | - | Y | - | N | N | N | Y | REGISTER=register, SAVE=save, REVISE=revise, APPROVE=approve, DISPOSE=dispose | `REVISE` |
-| 289 | Change / Action Reason | `change_reason` | `text` | N | N | - | N | - | N | N | N | Y | Reason, required for revision or disposal | - |
-| 290 | Approval Status After Processing | `approval_status` | `varchar(30)` | N | N | - | Y | - | N | N | N | Y | Same codes as system_asset.approval_status | `REVIEW` |
-| 291 | Processed By ID | `processed_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
-| 292 | Processed At | `processed_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Date/time shown on the history screen | `2026-09-01T00:00:00Z` |
-| 293 | Processing Electronic Signature ID | `signature_id` | `uuid` | N | Y | `electronic_signature.signature_id` | N | - | N | Y | N | Y | Electronic signature linked to the approval or disposal. Multiple signatures are retrieved from the signature history of the same target | `00000000-0000-0000-0000-000000000001` |
-| 294 | Original Content Format Version | `snapshot_schema_version` | `varchar(50)` | N | N | - | Y | `'ASSET-2'` | N | N | N | Y | Version of the field composition and data types of asset_snapshot. Past format definitions are preserved. ASSET-2 is the format that adds the formal name, remarks, introduction type, build structure, existing system status, components, functional modules and interfaced systems and makes the purpose of use (description) required; rows stored earlier keep ASSET-1. | `ASSET-2` |
-| 295 | Inventory Original Content at Processing | `asset_snapshot` | `jsonb` | N | N | - | Y | - | N | N | N | Y | Stores all column values of system_asset after processing, including field names and NULLs. For an approval event, it must match the business original content that received final approval. | - |
-| 296 | Original Content Hash | `snapshot_hash` | `varchar(64)` | N | N | - | Y | - | N | N | N | Y | Lowercase 64-character SHA-256 of {schema_version:snapshot_schema_version,body:asset_snapshot} serialized with the same canonicalization rules as the electronic signature. Distinct from the electronic signature's full signature-bundle hash. | - |
+| 286 | Inventory History ID | `system_revision_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of this row | `00000000-0000-0000-0000-000000000001` |
+| 287 | System ID | `system_id` | `uuid` | N | Y | `system_asset.system_id` | Y | - | N | Y | N | Y | References system_asset.system_id | `00000000-0000-0000-0000-000000000001` |
+| 288 | Revision Number | `revision_number` | `integer` | N | N | - | Y | - | N | N | N | Y | Inventory revision number at the time of processing | `2` |
+| 289 | Action Type | `action_type` | `varchar(20)` | N | N | - | Y | - | N | N | N | Y | REGISTER=register, SAVE=save, REVISE=revise, APPROVE=approve, DISPOSE=dispose | `REVISE` |
+| 290 | Change / Action Reason | `change_reason` | `text` | N | N | - | N | - | N | N | N | Y | Reason, required for revision or disposal | - |
+| 291 | Approval Status After Processing | `approval_status` | `varchar(30)` | N | N | - | Y | - | N | N | N | Y | Same codes as system_asset.approval_status | `REVIEW` |
+| 292 | Processed By ID | `processed_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 293 | Processed At | `processed_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Date/time shown on the history screen | `2026-09-01T00:00:00Z` |
+| 294 | Processing Electronic Signature ID | `signature_id` | `uuid` | N | Y | `electronic_signature.signature_id` | N | - | N | Y | N | Y | Electronic signature linked to the approval or disposal. Multiple signatures are retrieved from the signature history of the same target | `00000000-0000-0000-0000-000000000001` |
+| 295 | Original Content Format Version | `snapshot_schema_version` | `varchar(50)` | N | N | - | Y | `'ASSET-2'` | N | N | N | Y | Version of the field composition and data types of asset_snapshot. Past format definitions are preserved. ASSET-2 is the format that adds the formal name, remarks, introduction type, build structure, existing system status, components, functional modules and interfaced systems and makes the purpose of use (description) required; rows stored earlier keep ASSET-1. | `ASSET-2` |
+| 296 | Inventory Original Content at Processing | `asset_snapshot` | `jsonb` | N | N | - | Y | - | N | N | N | Y | Stores all column values of system_asset after processing, including field names and NULLs. For an approval event, it must match the business original content that received final approval. | - |
+| 297 | Original Content Hash | `snapshot_hash` | `varchar(64)` | N | N | - | Y | - | N | N | N | Y | Lowercase 64-character SHA-256 of {schema_version:snapshot_schema_version,body:asset_snapshot} serialized with the same canonicalization rules as the electronic signature. Distinct from the electronic signature's full signature-bundle hash. | - |
 
 #### Constraints
 
@@ -1433,29 +1435,29 @@ The APPROVE event is a record of final approval completion, not a per-review-ste
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 297 | Library ID | `library_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of the library item | `00000000-0000-0000-0000-000000000001` |
-| 298 | Module Type | `module_type` | `varchar(20)` | N | N | - | Y | - | N | Y | N | Y | Distinguishes the 5 library tabs: URS/FRA/IQ/OQ/PQ | `URS` |
-| 299 | Code | `code` | `varchar(50)` | N | N | - | Y | - | N | Y | N | Y | Item code within the library type. A composite UNIQUE on (module_type, code) applies. Assigned by the server in the format defined in rule_library_item_6 | `URS-C7-14-1-U001` |
-| 300 | Category | `category` | `varchar(100)` | N | N | - | N | - | N | Y | N | Y | Column formerly used for the FRA/IQ/OQ/PQ category. All five types are now classified by category_id, so it is no longer entered and will be dropped in the next change | - |
-| 301 | Item Name / Function Name | `title` | `varchar(200)` | N | N | - | Y | - | N | N | N | Y | Function name for URS, risk item name for FRA, and test item name for IQ/OQ/PQ. For URS and FRA it is not entered on the screen; it is filled with the sub category name at registration | `Common electronic records` |
-| 302 | Requirement / Procedure | `requirement_text` | `text` | N | N | - | N | - | N | N | N | Y | URS requirement body. Required for the URS type; NULL allowed for other types | `On every data creation, modification or deletion...` |
-| 303 | Expected Result | `expected_result` | `text` | N | N | - | N | - | N | N | N | Y | IQ/OQ/PQ expected result. Kept to preserve earlier records and no longer entered | - |
-| 304 | Acceptance Criteria | `acceptance_criteria` | `text` | N | N | - | N | - | N | N | N | Y | Acceptance criteria for IQ/OQ/PQ. Not used for URS or FRA (NULL) | `Matches the approved specification` |
-| 305 | Regulatory Basis | `regulation` | `text` | N | N | - | N | - | N | N | N | Y | Regulatory basis displayed and manually entered on the screen. Structured clauses are linked in library_item_regulation, and the same basis is not edited in both places. | `21 CFR 11.10(e)` |
-| 306 | In Use | `is_active` | `boolean` | N | N | - | Y | `TRUE` | N | N | N | Y | Whether active (TRUE/FALSE). When an item is deleted, the row is not removed but set to FALSE | `TRUE` |
-| 307 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record creation time (UTC) | `2026-08-25T00:00:00Z` |
-| 308 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record last update time (UTC) | `2026-08-25T00:00:00Z` |
-| 309 | Provision Type | `provision_type` | `varchar(20)` | N | N | - | Y | - | N | N | N | Y | BUILTIN=built-in, CUSTOM=user-defined. Required for all five types; the modification and deletion rule is rule_library_item_7 | `CUSTOM` |
-| 310 | Category ID | `category_id` | `uuid` | N | Y | `validation_category.category_id` | Y | - | N | Y | N | Y | A sub category of validation_category (category_level=3); the major and middle categories are looked up through the parent categories. Required for all five types and never changed after registration | `00000000-0000-0000-0000-000000000001` |
-| 311 | Test Content | `test_content` | `text` | N | N | - | N | - | N | N | N | Y | IQ/OQ/PQ-only test content. The step-by-step procedure is held in test_steps | - |
-| 312 | Test Steps | `test_steps` | `jsonb` | N | N | - | N | - | N | N | N | Y | IQ/OQ/PQ only. A string array holding the step texts in order. Optional; the format and limits are in rule_library_item_9 | `["Print the printer configuration.", "Attach the printout to the test record."]` |
-| 313 | Risk Scenario | `risk_scenario` | `text` | N | N | - | N | - | N | N | N | Y | FRA-only risk scenario | - |
-| 314 | Potential Cause | `potential_cause` | `text` | N | N | - | N | - | N | N | N | Y | FRA only. Potential cause that makes the risk scenario occur. Optional | `Account permission misconfiguration` |
-| 315 | Effects | `effects` | `text` | N | N | - | N | - | N | N | N | Y | FRA only. Effect when the risk occurs. Optional | `GMP records could be changed without authorization` |
-| 316 | Current Process Control | `current_process_control` | `text` | N | N | - | N | - | N | N | N | Y | FRA only. Control currently in place to prevent or detect the risk. Optional | `Login authentication` |
-| 317 | Severity (SEV) | `severity` | `smallint` | N | N | - | N | - | N | N | N | Y | FRA only. 1–5 | - |
-| 318 | Occurrence (OCC) | `occurrence` | `smallint` | N | N | - | N | - | N | N | N | Y | FRA only. 1–5 | - |
-| 319 | Detectability (DET) | `detectability` | `char(1)` | N | N | - | N | - | N | N | N | Y | FRA only. H/M/L | - |
+| 298 | Library ID | `library_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of the library item | `00000000-0000-0000-0000-000000000001` |
+| 299 | Module Type | `module_type` | `varchar(20)` | N | N | - | Y | - | N | Y | N | Y | Distinguishes the 5 library tabs: URS/FRA/IQ/OQ/PQ | `URS` |
+| 300 | Code | `code` | `varchar(50)` | N | N | - | Y | - | N | Y | N | Y | Item code within the library type. A composite UNIQUE on (module_type, code) applies. Assigned by the server in the format defined in rule_library_item_6 | `URS-C7-14-1-U001` |
+| 301 | Category | `category` | `varchar(100)` | N | N | - | N | - | N | Y | N | Y | Column formerly used for the FRA/IQ/OQ/PQ category. All five types are now classified by category_id, so it is no longer entered and will be dropped in the next change | - |
+| 302 | Item Name / Function Name | `title` | `varchar(200)` | N | N | - | Y | - | N | N | N | Y | Function name for URS, risk item name for FRA, and test item name for IQ/OQ/PQ. For URS and FRA it is not entered on the screen; it is filled with the sub category name at registration | `Common electronic records` |
+| 303 | Requirement / Procedure | `requirement_text` | `text` | N | N | - | N | - | N | N | N | Y | URS requirement body. Required for the URS type; NULL allowed for other types | `On every data creation, modification or deletion...` |
+| 304 | Expected Result | `expected_result` | `text` | N | N | - | N | - | N | N | N | Y | IQ/OQ/PQ expected result. Kept to preserve earlier records and no longer entered | - |
+| 305 | Acceptance Criteria | `acceptance_criteria` | `text` | N | N | - | N | - | N | N | N | Y | Acceptance criteria for IQ/OQ/PQ. Not used for URS or FRA (NULL) | `Matches the approved specification` |
+| 306 | Regulatory Basis | `regulation` | `text` | N | N | - | N | - | N | N | N | Y | Regulatory basis displayed and manually entered on the screen. Structured clauses are linked in library_item_regulation, and the same basis is not edited in both places. | `21 CFR 11.10(e)` |
+| 307 | In Use | `is_active` | `boolean` | N | N | - | Y | `TRUE` | N | N | N | Y | Whether active (TRUE/FALSE). When an item is deleted, the row is not removed but set to FALSE | `TRUE` |
+| 308 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record creation time (UTC) | `2026-08-25T00:00:00Z` |
+| 309 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record last update time (UTC) | `2026-08-25T00:00:00Z` |
+| 310 | Provision Type | `provision_type` | `varchar(20)` | N | N | - | Y | - | N | N | N | Y | BUILTIN=built-in, CUSTOM=user-defined. Required for all five types; the modification and deletion rule is rule_library_item_7 | `CUSTOM` |
+| 311 | Category ID | `category_id` | `uuid` | N | Y | `validation_category.category_id` | Y | - | N | Y | N | Y | A sub category of validation_category (category_level=3); the major and middle categories are looked up through the parent categories. Required for all five types and never changed after registration | `00000000-0000-0000-0000-000000000001` |
+| 312 | Test Content | `test_content` | `text` | N | N | - | N | - | N | N | N | Y | IQ/OQ/PQ-only test content. The step-by-step procedure is held in test_steps | - |
+| 313 | Test Steps | `test_steps` | `jsonb` | N | N | - | N | - | N | N | N | Y | IQ/OQ/PQ only. A string array holding the step texts in order. Optional; the format and limits are in rule_library_item_9 | `["Print the printer configuration.", "Attach the printout to the test record."]` |
+| 314 | Risk Scenario | `risk_scenario` | `text` | N | N | - | N | - | N | N | N | Y | FRA-only risk scenario | - |
+| 315 | Potential Cause | `potential_cause` | `text` | N | N | - | N | - | N | N | N | Y | FRA only. Potential cause that makes the risk scenario occur. Optional | `Account permission misconfiguration` |
+| 316 | Effects | `effects` | `text` | N | N | - | N | - | N | N | N | Y | FRA only. Effect when the risk occurs. Optional | `GMP records could be changed without authorization` |
+| 317 | Current Process Control | `current_process_control` | `text` | N | N | - | N | - | N | N | N | Y | FRA only. Control currently in place to prevent or detect the risk. Optional | `Login authentication` |
+| 318 | Severity (SEV) | `severity` | `smallint` | N | N | - | N | - | N | N | N | Y | FRA only. 1–5 | - |
+| 319 | Occurrence (OCC) | `occurrence` | `smallint` | N | N | - | N | - | N | N | N | Y | FRA only. 1–5 | - |
+| 320 | Detectability (DET) | `detectability` | `char(1)` | N | N | - | N | - | N | N | N | Y | FRA only. H/M/L | - |
 
 #### Constraints
 
@@ -1501,18 +1503,18 @@ When a template is applied to a requirement, risk or test, its body and input va
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 320 | Category ID | `category_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of the category. Referenced by library_item.category_id | `00000000-0000-0000-0000-000000000001` |
-| 321 | Category Code | `category_code` | `varchar(20)` | N | N | - | Y | - | Y | Y | N | Y | Format C{n} for a major category, C{n}-{n} for a middle category and C{n}-{n}-{n} for a sub category. Never changed after registration; used when categories are exchanged with the screen and the AI | `C1-1-1` |
-| 322 | Category Level | `category_level` | `smallint` | N | N | - | Y | - | N | N | N | Y | 1=major category, 2=middle category, 3=sub category. Never changed after registration | `3` |
-| 323 | Parent Category ID | `parent_category_id` | `uuid` | N | Y | `validation_category.category_id` | N | - | N | Y | N | Y | The category one level above. NULL for a major category, and never changed after registration | `00000000-0000-0000-0000-000000000001` |
-| 324 | Category Name | `category_name` | `varchar(100)` | N | N | - | Y | - | N | N | N | Y | Name shown on screen. The same name is allowed under different parent categories (e.g. Scales under both Weighing and dispensing and General measurement) | `Scales` |
-| 325 | Category Description | `description` | `text` | N | N | - | N | - | N | N | N | Y | Scope of the requirements that belong to the category. Used as guidance when a category is selected on the screen or by the AI | `Target types: electronic scales, platform scales. Functions covered: capacity and throughput, measurement performance, calibration management...` |
-| 326 | Display Order | `display_order` | `integer` | N | N | - | Y | `1` | N | N | N | Y | Display order within the same parent category | `1` |
-| 327 | In Use | `is_active` | `boolean` | N | N | - | Y | `TRUE` | N | Y | N | Y | If FALSE, hidden from the list for new selection. Values already assigned to library items are kept | `TRUE` |
-| 328 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Category creation time (UTC) | `2026-11-23T00:00:00Z` |
-| 329 | Created By ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | User who registered the category. The SYSTEM account for the default categories | `00000000-0000-0000-0000-000000000001` |
-| 330 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Category last update time (UTC) | `2026-11-23T00:00:00Z` |
-| 331 | Updated By ID | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | User who last updated the category | `00000000-0000-0000-0000-000000000001` |
+| 321 | Category ID | `category_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of the category. Referenced by library_item.category_id | `00000000-0000-0000-0000-000000000001` |
+| 322 | Category Code | `category_code` | `varchar(20)` | N | N | - | Y | - | Y | Y | N | Y | Format C{n} for a major category, C{n}-{n} for a middle category and C{n}-{n}-{n} for a sub category. Never changed after registration; used when categories are exchanged with the screen and the AI | `C1-1-1` |
+| 323 | Category Level | `category_level` | `smallint` | N | N | - | Y | - | N | N | N | Y | 1=major category, 2=middle category, 3=sub category. Never changed after registration | `3` |
+| 324 | Parent Category ID | `parent_category_id` | `uuid` | N | Y | `validation_category.category_id` | N | - | N | Y | N | Y | The category one level above. NULL for a major category, and never changed after registration | `00000000-0000-0000-0000-000000000001` |
+| 325 | Category Name | `category_name` | `varchar(100)` | N | N | - | Y | - | N | N | N | Y | Name shown on screen. The same name is allowed under different parent categories (e.g. Scales under both Weighing and dispensing and General measurement) | `Scales` |
+| 326 | Category Description | `description` | `text` | N | N | - | N | - | N | N | N | Y | Scope of the requirements that belong to the category. Used as guidance when a category is selected on the screen or by the AI | `Target types: electronic scales, platform scales. Functions covered: capacity and throughput, measurement performance, calibration management...` |
+| 327 | Display Order | `display_order` | `integer` | N | N | - | Y | `1` | N | N | N | Y | Display order within the same parent category | `1` |
+| 328 | In Use | `is_active` | `boolean` | N | N | - | Y | `TRUE` | N | Y | N | Y | If FALSE, hidden from the list for new selection. Values already assigned to library items are kept | `TRUE` |
+| 329 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Category creation time (UTC) | `2026-11-23T00:00:00Z` |
+| 330 | Created By ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | User who registered the category. The SYSTEM account for the default categories | `00000000-0000-0000-0000-000000000001` |
+| 331 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Category last update time (UTC) | `2026-11-23T00:00:00Z` |
+| 332 | Updated By ID | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | User who last updated the category | `00000000-0000-0000-0000-000000000001` |
 
 #### Constraints
 
@@ -1556,31 +1558,31 @@ library_item points to one sub category through category_id for all five types, 
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 332 | Project ID | `project_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique project identifier | `00000000-0000-0000-0000-000000000001` |
-| 333 | Project Code | `project_code` | `varchar(100)` | N | N | - | Y | - | Y | Y | N | Y | Project identification code. Generated automatically by the server when the project is created (rule_validation_project_code) | `VP-SYS-008-20260422` |
-| 334 | Project Name | `project_name` | `varchar(200)` | N | N | - | Y | - | N | Y | N | Y | Project Name | `Test Equipment 3 CSV Project` |
-| 335 | System ID | `system_id` | `uuid` | N | Y | `system_asset.system_id` | Y | - | N | Y | N | Y | References system_asset.system_id | `00000000-0000-0000-0000-000000000001` |
-| 336 | Status | `status` | `varchar(20)` | N | N | - | Y | `'IN_PROGRESS'` | N | N | N | Y | IN_PROGRESS=in progress, CLOSED_NORMAL=normal closure, CLOSED_FORCED=forced closure | `IN_PROGRESS` |
-| 337 | Validation Type | `validation_type` | `varchar(50)` | N | N | - | Y | `'NEW'` | N | N | N | Y | NEW=new, CHANGE=change, REVALIDATION=revalidation | `NEW` |
-| 338 | Validation Level | `validation_level` | `varchar(20)` | N | N | - | Y | - | N | N | N | Y | LEVEL_1/LEVEL_2/LEVEL_3/CUSTOM. CUSTOM=user-defined, and the activities are stored in project_activity | `LEVEL_2` |
-| 339 | Project Description | `remarks` | `text` | N | N | - | N | - | N | N | N | Y | Project description. An optional item entered in step 1 (basic information) of the creation screen | - |
-| 340 | Background | `background` | `text` | N | N | - | Y | - | N | N | N | Y | Background of the project. A required input on the creation screen, used at the beginning of deliverables such as the VP | `Initiated to automate backups that had been run manually` |
-| 341 | Purpose | `purpose` | `text` | N | N | - | Y | - | N | N | N | Y | Purpose of the project. A required input on the creation screen, used at the beginning of deliverables such as the VP | `Ensure the efficiency and integrity of test data management` |
-| 342 | Change Description | `change_description` | `text` | N | N | - | N | - | N | N | N | Y | What is changed in this change. Entered as multiple lines, up to 4,000 characters. Required when the validation type (validation_type) is CHANGE, and NULL for NEW and REVALIDATION (ck_validation_project_change). Used in the 'project changes' cell of the VP scope table, and referenced by the AI when writing other deliverables | `Added automatic backup execution and changed the report template` |
-| 343 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record creation time (UTC) | `2026-08-25T00:00:00Z` |
-| 344 | Author ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Identifier of the user who created the project | `00000000-0000-0000-0000-000000000001` |
-| 345 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record last update time (UTC) | `2026-08-26T00:00:00Z` |
-| 346 | Updated By ID | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Identifier of the user who updated the project | `00000000-0000-0000-0000-000000000001` |
-| 347 | Deleted At | `deleted_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Soft-deletion time | `2026-09-01T00:00:00Z` |
-| 348 | Closure Type | `closure_type` | `varchar(20)` | N | N | - | N | - | N | Y | N | Y | Summary of the closure type of the current/final project_closure_request. Synchronized from the source request and not edited independently. | `FORCED` |
-| 349 | Forced Closure Reason | `closure_reason` | `text` | N | N | - | N | - | N | N | N | Y | Summary of the forced closure reason of the current/final project_closure_request. Synchronized from the source request and not edited independently. | `Validation discontinued due to a change in business priorities` |
-| 350 | Closure Requester ID | `closure_requested_by` | `uuid` | N | Y | `app_user.user_id` | N | - | N | Y | N | Y | Summary of the closure requester ID of the current/final project_closure_request. Synchronized from the source request and not edited independently. | `00000000-0000-0000-0000-000000000001` |
-| 351 | Closure Requested At | `closure_requested_at` | `timestamptz` | N | N | - | N | - | N | Y | N | Y | Summary of the closure request time of the current/final project_closure_request. Synchronized from the source request and not edited independently. | `2026-09-14T09:00:00Z` |
-| 352 | Closure Completed At | `closed_at` | `timestamptz` | N | N | - | N | - | N | Y | N | Y | Summary of the closure completion time of the current/final project_closure_request. Synchronized from the source request and not edited independently. | `2026-09-14T09:05:00Z` |
-| 353 | Current Closure Request ID | `current_closure_request_id` | `uuid` | N | Y | `project_closure_request.closure_request_id` | N | - | N | Y | N | Y | Closure request whose closure progress status and reason are displayed | `00000000-0000-0000-0000-000000000001` |
-| 354 | Current Validation Baseline | `current_system_baseline_id` | `uuid` | N | Y | `project_system_baseline.baseline_id` | N | - | N | Y | N | Y | The baseline of the same project that currently has is_current=TRUE. Required before the first business submission or test execution | - |
-| 355 | Applied Dependency Condition Version | `dependency_set_version` | `varchar(50)` | N | N | - | Y | - | N | N | N | Y | Version of the dependency rule set adopted at project creation (activity_dependency.dependency_set_version) | `DEPENDENCY-1` |
-| 356 | Applied Dependency Condition Original Content | `dependency_snapshot` | `jsonb` | N | N | - | Y | - | N | N | N | Y | Preserves all conditions active at creation time and their judgment semantics. {schema_version,version,definitions,conditions:[{activity_dependency_id,successor_activity_id,predecessor_activity_id,dependency_type,required_status,condition_type,condition_value,evaluation_order}]} | - |
+| 333 | Project ID | `project_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique project identifier | `00000000-0000-0000-0000-000000000001` |
+| 334 | Project Code | `project_code` | `varchar(100)` | N | N | - | Y | - | Y | Y | N | Y | Project identification code. Generated automatically by the server when the project is created (rule_validation_project_code) | `VP-SYS-008-20260422` |
+| 335 | Project Name | `project_name` | `varchar(200)` | N | N | - | Y | - | N | Y | N | Y | Project Name | `Test Equipment 3 CSV Project` |
+| 336 | System ID | `system_id` | `uuid` | N | Y | `system_asset.system_id` | Y | - | N | Y | N | Y | References system_asset.system_id | `00000000-0000-0000-0000-000000000001` |
+| 337 | Status | `status` | `varchar(20)` | N | N | - | Y | `'IN_PROGRESS'` | N | N | N | Y | IN_PROGRESS=in progress, CLOSED_NORMAL=normal closure, CLOSED_FORCED=forced closure | `IN_PROGRESS` |
+| 338 | Validation Type | `validation_type` | `varchar(50)` | N | N | - | Y | `'NEW'` | N | N | N | Y | NEW=new, CHANGE=change, REVALIDATION=revalidation | `NEW` |
+| 339 | Validation Level | `validation_level` | `varchar(20)` | N | N | - | Y | - | N | N | N | Y | LEVEL_1/LEVEL_2/LEVEL_3/CUSTOM. CUSTOM=user-defined, and the activities are stored in project_activity | `LEVEL_2` |
+| 340 | Project Description | `remarks` | `text` | N | N | - | N | - | N | N | N | Y | Project description. An optional item entered in step 1 (basic information) of the creation screen | - |
+| 341 | Background | `background` | `text` | N | N | - | Y | - | N | N | N | Y | Background of the project. A required input on the creation screen, used at the beginning of deliverables such as the VP | `Initiated to automate backups that had been run manually` |
+| 342 | Purpose | `purpose` | `text` | N | N | - | Y | - | N | N | N | Y | Purpose of the project. A required input on the creation screen, used at the beginning of deliverables such as the VP | `Ensure the efficiency and integrity of test data management` |
+| 343 | Change Description | `change_description` | `text` | N | N | - | N | - | N | N | N | Y | What is changed in this change. Entered as multiple lines, up to 4,000 characters. Required when the validation type (validation_type) is CHANGE, and NULL for NEW and REVALIDATION (ck_validation_project_change). Used in the 'project changes' cell of the VP scope table, and referenced by the AI when writing other deliverables | `Added automatic backup execution and changed the report template` |
+| 344 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record creation time (UTC) | `2026-08-25T00:00:00Z` |
+| 345 | Author ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Identifier of the user who created the project | `00000000-0000-0000-0000-000000000001` |
+| 346 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record last update time (UTC) | `2026-08-26T00:00:00Z` |
+| 347 | Updated By ID | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Identifier of the user who updated the project | `00000000-0000-0000-0000-000000000001` |
+| 348 | Deleted At | `deleted_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Soft-deletion time | `2026-09-01T00:00:00Z` |
+| 349 | Closure Type | `closure_type` | `varchar(20)` | N | N | - | N | - | N | Y | N | Y | Summary of the closure type of the current/final project_closure_request. Synchronized from the source request and not edited independently. | `FORCED` |
+| 350 | Forced Closure Reason | `closure_reason` | `text` | N | N | - | N | - | N | N | N | Y | Summary of the forced closure reason of the current/final project_closure_request. Synchronized from the source request and not edited independently. | `Validation discontinued due to a change in business priorities` |
+| 351 | Closure Requester ID | `closure_requested_by` | `uuid` | N | Y | `app_user.user_id` | N | - | N | Y | N | Y | Summary of the closure requester ID of the current/final project_closure_request. Synchronized from the source request and not edited independently. | `00000000-0000-0000-0000-000000000001` |
+| 352 | Closure Requested At | `closure_requested_at` | `timestamptz` | N | N | - | N | - | N | Y | N | Y | Summary of the closure request time of the current/final project_closure_request. Synchronized from the source request and not edited independently. | `2026-09-14T09:00:00Z` |
+| 353 | Closure Completed At | `closed_at` | `timestamptz` | N | N | - | N | - | N | Y | N | Y | Summary of the closure completion time of the current/final project_closure_request. Synchronized from the source request and not edited independently. | `2026-09-14T09:05:00Z` |
+| 354 | Current Closure Request ID | `current_closure_request_id` | `uuid` | N | Y | `project_closure_request.closure_request_id` | N | - | N | Y | N | Y | Closure request whose closure progress status and reason are displayed | `00000000-0000-0000-0000-000000000001` |
+| 355 | Current Validation Baseline | `current_system_baseline_id` | `uuid` | N | Y | `project_system_baseline.baseline_id` | N | - | N | Y | N | Y | The baseline of the same project that currently has is_current=TRUE. Required before the first business submission or test execution | - |
+| 356 | Applied Dependency Condition Version | `dependency_set_version` | `varchar(50)` | N | N | - | Y | - | N | N | N | Y | Version of the dependency rule set adopted at project creation (activity_dependency.dependency_set_version) | `DEPENDENCY-1` |
+| 357 | Applied Dependency Condition Original Content | `dependency_snapshot` | `jsonb` | N | N | - | Y | - | N | N | N | Y | Preserves all conditions active at creation time and their judgment semantics. {schema_version,version,definitions,conditions:[{activity_dependency_id,successor_activity_id,predecessor_activity_id,dependency_type,required_status,condition_type,condition_value,evaluation_order}]} | - |
 
 #### Constraints
 
@@ -1626,14 +1628,14 @@ At project creation, dependency_set_version and dependency_snapshot are fixed to
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 357 | Validation Baseline ID | `baseline_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Identifier of a single validation baseline adopted by the project | - |
-| 358 | Project ID | `project_id` | `uuid` | N | Y | `validation_project.project_id` | Y | - | N | Y | N | Y | Project to which the validation baseline belongs | - |
-| 359 | Inventory Approval History ID | `system_revision_id` | `uuid` | N | Y | `system_asset_revision.system_revision_id` | Y | - | N | Y | N | Y | Immutable original-content event with action_type=APPROVE | - |
-| 360 | Baseline Number | `baseline_number` | `integer` | N | N | - | Y | - | N | N | N | Y | Increments from 1 per project; a new row is created on each change. | `1` |
-| 361 | Adoption / Change Reason | `change_reason` | `text` | N | N | - | Y | - | N | N | N | Y | Reason for the initial target selection or for a change of approved revision. Cannot be blank | - |
-| 362 | Is Current | `is_current` | `boolean` | N | N | - | Y | `TRUE` | N | N | N | Y | Whether this is the current project baseline. Past rows are changed to FALSE, and the link to the original content is retained. | - |
-| 363 | Adopted At | `adopted_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Application time recorded by the server | - |
-| 364 | Adopted By | `adopted_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Processing user with permission to set the project target | - |
+| 358 | Validation Baseline ID | `baseline_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Identifier of a single validation baseline adopted by the project | - |
+| 359 | Project ID | `project_id` | `uuid` | N | Y | `validation_project.project_id` | Y | - | N | Y | N | Y | Project to which the validation baseline belongs | - |
+| 360 | Inventory Approval History ID | `system_revision_id` | `uuid` | N | Y | `system_asset_revision.system_revision_id` | Y | - | N | Y | N | Y | Immutable original-content event with action_type=APPROVE | - |
+| 361 | Baseline Number | `baseline_number` | `integer` | N | N | - | Y | - | N | N | N | Y | Increments from 1 per project; a new row is created on each change. | `1` |
+| 362 | Adoption / Change Reason | `change_reason` | `text` | N | N | - | Y | - | N | N | N | Y | Reason for the initial target selection or for a change of approved revision. Cannot be blank | - |
+| 363 | Is Current | `is_current` | `boolean` | N | N | - | Y | `TRUE` | N | N | N | Y | Whether this is the current project baseline. Past rows are changed to FALSE, and the link to the original content is retained. | - |
+| 364 | Adopted At | `adopted_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Application time recorded by the server | - |
+| 365 | Adopted By | `adopted_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Processing user with permission to set the project target | - |
 
 #### Constraints
 
@@ -1673,18 +1675,18 @@ A change of the target revision updates the re-review and re-approval status of 
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 365 | Project Member ID | `project_member_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of the project member role mapping. Duplicate (project_id, user_id, role_id) values are not allowed among rows where deleted_at IS NULL and member_status is ACTIVE. | `00000000-0000-0000-0000-000000000001` |
-| 366 | Project ID | `project_id` | `uuid` | N | Y | `validation_project.project_id` | Y | - | N | Y | N | Y | ID of the Validation project to which the member belongs | `00000000-0000-0000-0000-000000000001` |
-| 367 | User ID | `user_id` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | ID of the user participating in the project | `00000000-0000-0000-0000-000000000001` |
-| 368 | Role ID | `role_id` | `uuid` | N | Y | `role.role_id` | Y | - | N | Y | N | Y | ID of the role the user performs within the project | `00000000-0000-0000-0000-000000000001` |
-| 369 | Membership Status | `member_status` | `varchar(20)` | N | N | - | Y | `'ACTIVE'` | N | Y | N | Y | Project participation status. ACTIVE, INACTIVE, WITHDRAWN | `ACTIVE` |
-| 370 | Joined At | `joined_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Time project participation started | `2026-09-01T10:00:00Z` |
-| 371 | Left At | `left_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Time project participation ended. NULL if currently participating | `2026-09-02T10:00:00Z` |
-| 372 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Project member information creation time (UTC) | `2026-09-01T10:00:00Z` |
-| 373 | Created By ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | ID of the user who registered the project member information | `00000000-0000-0000-0000-000000000001` |
-| 374 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Project member information last update time (UTC) | `2026-09-01T10:00:00Z` |
-| 375 | Updated By ID | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | ID of the user who last updated the project member information | `00000000-0000-0000-0000-000000000001` |
-| 376 | Deleted At | `deleted_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Soft-deletion time of the project member information | `2026-09-02T10:00:00Z` |
+| 366 | Project Member ID | `project_member_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of the project member role mapping. Duplicate (project_id, user_id, role_id) values are not allowed among rows where deleted_at IS NULL and member_status is ACTIVE. | `00000000-0000-0000-0000-000000000001` |
+| 367 | Project ID | `project_id` | `uuid` | N | Y | `validation_project.project_id` | Y | - | N | Y | N | Y | ID of the Validation project to which the member belongs | `00000000-0000-0000-0000-000000000001` |
+| 368 | User ID | `user_id` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | ID of the user participating in the project | `00000000-0000-0000-0000-000000000001` |
+| 369 | Role ID | `role_id` | `uuid` | N | Y | `role.role_id` | Y | - | N | Y | N | Y | ID of the role the user performs within the project | `00000000-0000-0000-0000-000000000001` |
+| 370 | Membership Status | `member_status` | `varchar(20)` | N | N | - | Y | `'ACTIVE'` | N | Y | N | Y | Project participation status. ACTIVE, INACTIVE, WITHDRAWN | `ACTIVE` |
+| 371 | Joined At | `joined_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Time project participation started | `2026-09-01T10:00:00Z` |
+| 372 | Left At | `left_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Time project participation ended. NULL if currently participating | `2026-09-02T10:00:00Z` |
+| 373 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Project member information creation time (UTC) | `2026-09-01T10:00:00Z` |
+| 374 | Created By ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | ID of the user who registered the project member information | `00000000-0000-0000-0000-000000000001` |
+| 375 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Project member information last update time (UTC) | `2026-09-01T10:00:00Z` |
+| 376 | Updated By ID | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | ID of the user who last updated the project member information | `00000000-0000-0000-0000-000000000001` |
+| 377 | Deleted At | `deleted_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Soft-deletion time of the project member information | `2026-09-02T10:00:00Z` |
 
 #### Constraints
 
@@ -1719,16 +1721,16 @@ Manages participants and their roles per project. View/edit/disposal permissions
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 377 | Activity ID | `activity_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of the validation activity | `00000000-0000-0000-0000-000000000001` |
-| 378 | Activity Code | `activity_code` | `varchar(50)` | N | N | - | Y | - | Y | Y | N | Y | VP, VA, QIA, URS, FDS_GROUP, FRA, DQ, IQ, OQ, PQ, VSR. FDS_GROUP corresponds to the F&DS display name on the screen | `FDS_GROUP` |
-| 379 | Activity Name | `activity_name` | `varchar(100)` | N | N | - | Y | - | N | Y | N | Y | Activity name for screen display | `Functional and Detailed Design Specification` |
-| 380 | Activity Order | `display_order` | `integer` | N | N | - | Y | `1` | N | Y | N | Y | Default display order: VP→VA→QIA→URS→F&DS→FRA→DQ→IQ→OQ→PQ→VSR. Within F&DS, the DDS document follows the FDS document | `5` |
-| 381 | In Use | `is_active` | `boolean` | N | N | - | Y | `TRUE` | N | Y | N | Y | Whether the activity master is in use | `TRUE` |
-| 382 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Activity master creation time (UTC) | `2026-09-01T10:00:00Z` |
-| 383 | Created By ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | User who registered the activity master | `00000000-0000-0000-0000-000000000001` |
-| 384 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Activity master last update time (UTC) | `2026-09-01T10:00:00Z` |
-| 385 | Updated By ID | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | User who last updated the activity master | `00000000-0000-0000-0000-000000000001` |
-| 386 | Deleted At | `deleted_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Soft-deletion time of the activity master | `2026-09-02T10:00:00Z` |
+| 378 | Activity ID | `activity_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of the validation activity | `00000000-0000-0000-0000-000000000001` |
+| 379 | Activity Code | `activity_code` | `varchar(50)` | N | N | - | Y | - | Y | Y | N | Y | VP, VA, QIA, URS, FDS_GROUP, FRA, DQ, IQ, OQ, PQ, VSR. FDS_GROUP corresponds to the F&DS display name on the screen | `FDS_GROUP` |
+| 380 | Activity Name | `activity_name` | `varchar(100)` | N | N | - | Y | - | N | Y | N | Y | Activity name for screen display | `Functional and Detailed Design Specification` |
+| 381 | Activity Order | `display_order` | `integer` | N | N | - | Y | `1` | N | Y | N | Y | Default display order: VP→VA→QIA→URS→F&DS→FRA→DQ→IQ→OQ→PQ→VSR. Within F&DS, the DDS document follows the FDS document | `5` |
+| 382 | In Use | `is_active` | `boolean` | N | N | - | Y | `TRUE` | N | Y | N | Y | Whether the activity master is in use | `TRUE` |
+| 383 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Activity master creation time (UTC) | `2026-09-01T10:00:00Z` |
+| 384 | Created By ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | User who registered the activity master | `00000000-0000-0000-0000-000000000001` |
+| 385 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Activity master last update time (UTC) | `2026-09-01T10:00:00Z` |
+| 386 | Updated By ID | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | User who last updated the activity master | `00000000-0000-0000-0000-000000000001` |
+| 387 | Deleted At | `deleted_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Soft-deletion time of the activity master | `2026-09-02T10:00:00Z` |
 
 #### Constraints
 
@@ -1764,21 +1766,21 @@ FDS and DDS are document types belonging to the single F&DS activity. The two ty
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 387 | Project Activity ID | `project_activity_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of the project activity. Duplicate (project_id, activity_id) values are not allowed among rows where deleted_at IS NULL. This applies regardless of whether the activity is selected for execution. | `00000000-0000-0000-0000-000000000001` |
-| 388 | Project ID | `project_id` | `uuid` | N | Y | `validation_project.project_id` | Y | - | N | Y | N | Y | Validation project to which the activity belongs | `00000000-0000-0000-0000-000000000001` |
-| 389 | Activity ID | `activity_id` | `uuid` | N | Y | `validation_activity.activity_id` | Y | - | N | Y | N | Y | Activity to be performed in the project | `00000000-0000-0000-0000-000000000001` |
-| 390 | Selected for Execution | `is_selected` | `boolean` | N | N | - | Y | `FALSE` | N | N | N | Y | Whether this is an actual activity selected for execution in the project settings. No RTM selection row is created. | `TRUE` |
-| 391 | Required Activity | `is_required` | `boolean` | N | N | - | Y | `FALSE` | N | N | N | Y | Whether the activity cannot be omitted in this project | `TRUE` |
-| 392 | Activity Status | `activity_status` | `varchar(20)` | N | N | - | Y | `'LOCKED'` | N | Y | N | Y | Activity status. LOCKED, READY, IN_PROGRESS, COMPLETED, APPROVED, SKIPPED. Aggregated based on the current Revision and re-evaluated when a deliverable is changed or revised. COMPLETED/APPROVED are not set by a simple screen input value | `READY` |
-| 393 | Activated At | `activated_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Time the activity became READY because its predecessor conditions were satisfied | `2026-09-01T10:00:00Z` |
-| 394 | Started At | `started_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Time the activity execution started | `2026-09-01T11:00:00Z` |
-| 395 | Completed At | `completed_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Time the activity execution was completed | `2026-09-02T15:00:00Z` |
-| 396 | Approved At | `approved_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Time the final approval of the activity was completed | `2026-09-02T17:00:00Z` |
-| 397 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Project activity creation time (UTC) | `2026-09-01T10:00:00Z` |
-| 398 | Created By ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | User who registered the project activity | `00000000-0000-0000-0000-000000000001` |
-| 399 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Project activity last update time (UTC) | `2026-09-01T10:00:00Z` |
-| 400 | Updated By ID | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | User who last updated the project activity | `00000000-0000-0000-0000-000000000001` |
-| 401 | Deleted At | `deleted_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Soft-deletion time of the project activity | `2026-09-02T10:00:00Z` |
+| 388 | Project Activity ID | `project_activity_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of the project activity. Duplicate (project_id, activity_id) values are not allowed among rows where deleted_at IS NULL. This applies regardless of whether the activity is selected for execution. | `00000000-0000-0000-0000-000000000001` |
+| 389 | Project ID | `project_id` | `uuid` | N | Y | `validation_project.project_id` | Y | - | N | Y | N | Y | Validation project to which the activity belongs | `00000000-0000-0000-0000-000000000001` |
+| 390 | Activity ID | `activity_id` | `uuid` | N | Y | `validation_activity.activity_id` | Y | - | N | Y | N | Y | Activity to be performed in the project | `00000000-0000-0000-0000-000000000001` |
+| 391 | Selected for Execution | `is_selected` | `boolean` | N | N | - | Y | `FALSE` | N | N | N | Y | Whether this is an actual activity selected for execution in the project settings. No RTM selection row is created. | `TRUE` |
+| 392 | Required Activity | `is_required` | `boolean` | N | N | - | Y | `FALSE` | N | N | N | Y | Whether the activity cannot be omitted in this project | `TRUE` |
+| 393 | Activity Status | `activity_status` | `varchar(20)` | N | N | - | Y | `'LOCKED'` | N | Y | N | Y | Activity status. LOCKED, READY, IN_PROGRESS, COMPLETED, APPROVED, SKIPPED. Aggregated based on the current Revision and re-evaluated when a deliverable is changed or revised. COMPLETED/APPROVED are not set by a simple screen input value | `READY` |
+| 394 | Activated At | `activated_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Time the activity became READY because its predecessor conditions were satisfied | `2026-09-01T10:00:00Z` |
+| 395 | Started At | `started_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Time the activity execution started | `2026-09-01T11:00:00Z` |
+| 396 | Completed At | `completed_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Time the activity execution was completed | `2026-09-02T15:00:00Z` |
+| 397 | Approved At | `approved_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Time the final approval of the activity was completed | `2026-09-02T17:00:00Z` |
+| 398 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Project activity creation time (UTC) | `2026-09-01T10:00:00Z` |
+| 399 | Created By ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | User who registered the project activity | `00000000-0000-0000-0000-000000000001` |
+| 400 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Project activity last update time (UTC) | `2026-09-01T10:00:00Z` |
+| 401 | Updated By ID | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | User who last updated the project activity | `00000000-0000-0000-0000-000000000001` |
+| 402 | Deleted At | `deleted_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Soft-deletion time of the project activity | `2026-09-02T10:00:00Z` |
 
 #### Constraints
 
@@ -1813,17 +1815,17 @@ Progress, the number of completed activities and the normal closure conditions a
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 402 | Performing Organization ID | `party_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of this row | `00000000-0000-0000-0000-000000000001` |
-| 403 | Project ID | `project_id` | `uuid` | N | Y | `validation_project.project_id` | Y | - | N | Y | N | Y | Project to which the performing organization belongs | `00000000-0000-0000-0000-000000000001` |
-| 404 | Organization Type | `party_type` | `varchar(30)` | N | N | - | Y | - | N | Y | N | Y | USER_ORG=user organization, SUPPLIER=supplier organization, CSV_CONSULTANT=CSV consultant | `SUPPLIER` |
-| 405 | Organization Name | `organization_name` | `varchar(200)` | N | N | - | Y | - | N | N | N | Y | Organization name including the site and department. Free text for display in documents; not linked to the organization table | `BioSync` |
-| 406 | Responsibility | `responsibility` | `text` | N | N | - | N | - | N | N | N | Y | Responsibility this organization takes in the project | `System configuration and installation, training, technical support` |
-| 407 | Display Order | `sort_order` | `integer` | N | N | - | Y | - | N | N | N | Y | Display order within the same organization type | `1` |
-| 408 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record creation time (UTC) | `2026-10-29T00:00:00Z` |
-| 409 | Created By ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | User who registered the performing organization | `00000000-0000-0000-0000-000000000001` |
-| 410 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record last update time (UTC) | `2026-10-29T00:00:00Z` |
-| 411 | Updated By ID | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | User who last updated the performing organization | `00000000-0000-0000-0000-000000000001` |
-| 412 | Deleted At | `deleted_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Deletion time; NULL before deletion | `2026-10-30T00:00:00Z` |
+| 403 | Performing Organization ID | `party_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of this row | `00000000-0000-0000-0000-000000000001` |
+| 404 | Project ID | `project_id` | `uuid` | N | Y | `validation_project.project_id` | Y | - | N | Y | N | Y | Project to which the performing organization belongs | `00000000-0000-0000-0000-000000000001` |
+| 405 | Organization Type | `party_type` | `varchar(30)` | N | N | - | Y | - | N | Y | N | Y | USER_ORG=user organization, SUPPLIER=supplier organization, CSV_CONSULTANT=CSV consultant | `SUPPLIER` |
+| 406 | Organization Name | `organization_name` | `varchar(200)` | N | N | - | Y | - | N | N | N | Y | Organization name including the site and department. Free text for display in documents; not linked to the organization table | `BioSync` |
+| 407 | Responsibility | `responsibility` | `text` | N | N | - | N | - | N | N | N | Y | Responsibility this organization takes in the project | `System configuration and installation, training, technical support` |
+| 408 | Display Order | `sort_order` | `integer` | N | N | - | Y | - | N | N | N | Y | Display order within the same organization type | `1` |
+| 409 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record creation time (UTC) | `2026-10-29T00:00:00Z` |
+| 410 | Created By ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | User who registered the performing organization | `00000000-0000-0000-0000-000000000001` |
+| 411 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record last update time (UTC) | `2026-10-29T00:00:00Z` |
+| 412 | Updated By ID | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | User who last updated the performing organization | `00000000-0000-0000-0000-000000000001` |
+| 413 | Deleted At | `deleted_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Deletion time; NULL before deletion | `2026-10-30T00:00:00Z` |
 
 #### Constraints
 
@@ -1861,15 +1863,15 @@ Several organization names and responsibilities can be entered per type in step 
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 413 | Assignment ID | `activity_assignment_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of this row | `00000000-0000-0000-0000-000000000001` |
-| 414 | Project Activity ID | `project_activity_id` | `uuid` | N | Y | `project_activity.project_activity_id` | Y | - | N | Y | N | Y | Activity to which responsibilities are assigned | `00000000-0000-0000-0000-000000000001` |
-| 415 | Responsibility Type | `responsibility_type` | `varchar(20)` | N | N | - | Y | - | N | Y | N | Y | AUTHOR=authoring, EXECUTE=execution, SUPPORT=support, REVIEW=review, APPROVE=approval | `REVIEW` |
-| 416 | Performing Organization ID | `party_id` | `uuid` | N | Y | `project_party.party_id` | Y | - | N | Y | N | Y | Performing organization that takes this responsibility. Several organizations can be assigned to one activity and responsibility | `00000000-0000-0000-0000-000000000001` |
-| 417 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record creation time (UTC) | `2026-10-29T00:00:00Z` |
-| 418 | Created By ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | User who registered the assignment | `00000000-0000-0000-0000-000000000001` |
-| 419 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record last update time (UTC) | `2026-10-29T00:00:00Z` |
-| 420 | Updated By ID | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | User who last updated the assignment | `00000000-0000-0000-0000-000000000001` |
-| 421 | Deleted At | `deleted_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Deletion time; NULL before deletion | `2026-10-30T00:00:00Z` |
+| 414 | Assignment ID | `activity_assignment_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of this row | `00000000-0000-0000-0000-000000000001` |
+| 415 | Project Activity ID | `project_activity_id` | `uuid` | N | Y | `project_activity.project_activity_id` | Y | - | N | Y | N | Y | Activity to which responsibilities are assigned | `00000000-0000-0000-0000-000000000001` |
+| 416 | Responsibility Type | `responsibility_type` | `varchar(20)` | N | N | - | Y | - | N | Y | N | Y | AUTHOR=authoring, EXECUTE=execution, SUPPORT=support, REVIEW=review, APPROVE=approval | `REVIEW` |
+| 417 | Performing Organization ID | `party_id` | `uuid` | N | Y | `project_party.party_id` | Y | - | N | Y | N | Y | Performing organization that takes this responsibility. Several organizations can be assigned to one activity and responsibility | `00000000-0000-0000-0000-000000000001` |
+| 418 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record creation time (UTC) | `2026-10-29T00:00:00Z` |
+| 419 | Created By ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | User who registered the assignment | `00000000-0000-0000-0000-000000000001` |
+| 420 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record last update time (UTC) | `2026-10-29T00:00:00Z` |
+| 421 | Updated By ID | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | User who last updated the assignment | `00000000-0000-0000-0000-000000000001` |
+| 422 | Deleted At | `deleted_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Deletion time; NULL before deletion | `2026-10-30T00:00:00Z` |
 
 #### Constraints
 
@@ -1907,22 +1909,22 @@ Corresponds to the 'responsibility assignment for authoring, execution, support,
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 422 | Activity Dependency Condition ID | `activity_dependency_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of the activity dependency condition | `00000000-0000-0000-0000-000000000001` |
-| 423 | Condition Set Version | `dependency_set_version` | `varchar(50)` | N | N | - | Y | - | N | Y | N | Y | Version of the dependency condition set to which this condition belongs. All rows with the same version form one set, and rows of a version adopted by a project are not modified, deactivated or deleted. A change creates a full set of condition rows under a new version. validation_project.dependency_set_version points to this value | `DEPENDENCY-1` |
-| 424 | Successor Activity ID | `successor_activity_id` | `uuid` | N | Y | `validation_activity.activity_id` | Y | - | N | Y | N | Y | Activity that is activated once the condition is satisfied | `00000000-0000-0000-0000-000000000001` |
-| 425 | Predecessor Activity ID | `predecessor_activity_id` | `uuid` | N | Y | `validation_activity.activity_id` | N | - | N | Y | N | Y | Activity to check before the successor activity is activated. NULL is allowed for an all-activities condition. Required for a STATUS condition | `00000000-0000-0000-0000-000000000001` |
-| 426 | Dependency Type | `dependency_type` | `varchar(20)` | N | N | - | Y | `'REQUIRED'` | N | Y | N | Y | Type of the predecessor/successor relationship. REQUIRED, RECOMMENDED | `REQUIRED` |
-| 427 | Required Status | `required_status` | `varchar(20)` | N | N | - | N | - | N | Y | N | Y | Judgment criterion for a STATUS condition. CREATED means a valid current deliverable exists, COMPLETED means execution is completed, and APPROVED means final approval of the current deliverable. CREATED is not stored in project_activity.activity_status. Required only for STATUS conditions; detailed judgment follows the per-version judgment definitions (definitions) of dependency_set_version. | `APPROVED` |
-| 428 | Condition Type | `condition_type` | `varchar(50)` | N | N | - | Y | `'STATUS'` | N | Y | N | Y | STATUS, ACTIVITY_SELECTED, TRACEABILITY_EXISTS, HIGH_RISK_COVERED, OPEN_DEVIATION_ZERO, ALL_SELECTED_APPROVED. Type used to judge the predecessor steps and completion conditions on the screen | `STATUS` |
-| 429 | Condition Value | `condition_value` | `varchar(200)` | N | N | - | N | - | N | N | N | Y | Argument for condition judgment. For STATUS + CREATED, stores the name of an allowed target deliverable table (e.g. requirement). Arguments for other conditions are validated in the implementation of that condition, and left NULL if not needed. | - |
-| 430 | Condition Description | `condition_description` | `text` | N | N | - | Y | - | N | N | N | Y | Description of the predecessor activities and approval status required to activate the activity | `URS approved` |
-| 431 | Evaluation Order | `evaluation_order` | `integer` | N | N | - | Y | `1` | N | Y | N | Y | Evaluation order of the conditions for the same successor activity. The evaluation order does not change the AND/OR relationship between conditions | `1` |
-| 432 | In Use | `is_active` | `boolean` | N | N | - | Y | `TRUE` | N | Y | N | Y | Whether the activation condition is in use | `TRUE` |
-| 433 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Condition creation time (UTC) | `2026-09-01T10:00:00Z` |
-| 434 | Created By ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | User who registered the condition | `00000000-0000-0000-0000-000000000001` |
-| 435 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Condition last update time (UTC) | `2026-09-01T10:00:00Z` |
-| 436 | Updated By ID | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | User who last updated the condition | `00000000-0000-0000-0000-000000000001` |
-| 437 | Deleted At | `deleted_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Soft-deletion time of the condition | `2026-09-02T10:00:00Z` |
+| 423 | Activity Dependency Condition ID | `activity_dependency_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of the activity dependency condition | `00000000-0000-0000-0000-000000000001` |
+| 424 | Condition Set Version | `dependency_set_version` | `varchar(50)` | N | N | - | Y | - | N | Y | N | Y | Version of the dependency condition set to which this condition belongs. All rows with the same version form one set, and rows of a version adopted by a project are not modified, deactivated or deleted. A change creates a full set of condition rows under a new version. validation_project.dependency_set_version points to this value | `DEPENDENCY-1` |
+| 425 | Successor Activity ID | `successor_activity_id` | `uuid` | N | Y | `validation_activity.activity_id` | Y | - | N | Y | N | Y | Activity that is activated once the condition is satisfied | `00000000-0000-0000-0000-000000000001` |
+| 426 | Predecessor Activity ID | `predecessor_activity_id` | `uuid` | N | Y | `validation_activity.activity_id` | N | - | N | Y | N | Y | Activity to check before the successor activity is activated. NULL is allowed for an all-activities condition. Required for a STATUS condition | `00000000-0000-0000-0000-000000000001` |
+| 427 | Dependency Type | `dependency_type` | `varchar(20)` | N | N | - | Y | `'REQUIRED'` | N | Y | N | Y | Type of the predecessor/successor relationship. REQUIRED, RECOMMENDED | `REQUIRED` |
+| 428 | Required Status | `required_status` | `varchar(20)` | N | N | - | N | - | N | Y | N | Y | Judgment criterion for a STATUS condition. CREATED means a valid current deliverable exists, COMPLETED means execution is completed, and APPROVED means final approval of the current deliverable. CREATED is not stored in project_activity.activity_status. Required only for STATUS conditions; detailed judgment follows the per-version judgment definitions (definitions) of dependency_set_version. | `APPROVED` |
+| 429 | Condition Type | `condition_type` | `varchar(50)` | N | N | - | Y | `'STATUS'` | N | Y | N | Y | STATUS, ACTIVITY_SELECTED, TRACEABILITY_EXISTS, HIGH_RISK_COVERED, OPEN_DEVIATION_ZERO, ALL_SELECTED_APPROVED. Type used to judge the predecessor steps and completion conditions on the screen | `STATUS` |
+| 430 | Condition Value | `condition_value` | `varchar(200)` | N | N | - | N | - | N | N | N | Y | Argument for condition judgment. For STATUS + CREATED, stores the name of an allowed target deliverable table (e.g. requirement). Arguments for other conditions are validated in the implementation of that condition, and left NULL if not needed. | - |
+| 431 | Condition Description | `condition_description` | `text` | N | N | - | Y | - | N | N | N | Y | Description of the predecessor activities and approval status required to activate the activity | `URS approved` |
+| 432 | Evaluation Order | `evaluation_order` | `integer` | N | N | - | Y | `1` | N | Y | N | Y | Evaluation order of the conditions for the same successor activity. The evaluation order does not change the AND/OR relationship between conditions | `1` |
+| 433 | In Use | `is_active` | `boolean` | N | N | - | Y | `TRUE` | N | Y | N | Y | Whether the activation condition is in use | `TRUE` |
+| 434 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Condition creation time (UTC) | `2026-09-01T10:00:00Z` |
+| 435 | Created By ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | User who registered the condition | `00000000-0000-0000-0000-000000000001` |
+| 436 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Condition last update time (UTC) | `2026-09-01T10:00:00Z` |
+| 437 | Updated By ID | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | User who last updated the condition | `00000000-0000-0000-0000-000000000001` |
+| 438 | Deleted At | `deleted_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Soft-deletion time of the condition | `2026-09-02T10:00:00Z` |
 
 #### Constraints
 
@@ -1967,21 +1969,21 @@ This table is the global condition template applied to new projects. On change, 
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 438 | Closure Request ID | `closure_request_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of this row | `00000000-0000-0000-0000-000000000001` |
-| 439 | Project ID | `project_id` | `uuid` | N | Y | `validation_project.project_id` | Y | - | N | Y | N | Y | References validation_project.project_id | `00000000-0000-0000-0000-000000000001` |
-| 440 | Request Sequence | `request_version` | `integer` | N | N | - | Y | - | N | N | N | Y | Distinguishes closure re-requests for the same project | `1` |
-| 441 | Closure Type | `closure_type` | `varchar(20)` | N | N | - | Y | - | N | N | N | Y | NORMAL=normal closure, FORCED=forced closure | `NORMAL` |
-| 442 | Request Status | `status` | `varchar(20)` | N | N | - | Y | `'DRAFT'` | N | N | N | Y | DRAFT=being drafted, REVIEW=under review, APPROVAL=under approval, APPROVED=completed, REJECTED=rejected, CANCELLED=cancelled | `REVIEW` |
-| 443 | Closure Reason | `reason` | `text` | N | N | - | N | - | N | N | N | Y | Required for a forced closure | - |
-| 444 | Progress at Request | `progress_snapshot` | `numeric(5,2)` | N | N | - | Y | - | N | N | N | Y | Progress at the time of the request, as shown on the closure confirmation screen. Excludes RTM | `100.00` |
-| 445 | Requester ID | `requested_by` | `uuid` | N | Y | `app_user.user_id` | N | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
-| 446 | Requested At | `requested_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Request time value | `2026-09-01T00:00:00Z` |
-| 447 | Closure Approval Workflow ID | `workflow_instance_id` | `uuid` | N | Y | `workflow_instance.workflow_instance_id` | N | - | N | Y | N | Y | References workflow_instance.workflow_instance_id | `00000000-0000-0000-0000-000000000001` |
-| 448 | Closure Processed At | `completed_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Closure processing time value | `2026-09-01T00:00:00Z` |
-| 449 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Creation time value | `2026-09-01T00:00:00Z` |
-| 450 | Created By | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
-| 451 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Update time value | `2026-09-01T00:00:00Z` |
-| 452 | Updated By | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 439 | Closure Request ID | `closure_request_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of this row | `00000000-0000-0000-0000-000000000001` |
+| 440 | Project ID | `project_id` | `uuid` | N | Y | `validation_project.project_id` | Y | - | N | Y | N | Y | References validation_project.project_id | `00000000-0000-0000-0000-000000000001` |
+| 441 | Request Sequence | `request_version` | `integer` | N | N | - | Y | - | N | N | N | Y | Distinguishes closure re-requests for the same project | `1` |
+| 442 | Closure Type | `closure_type` | `varchar(20)` | N | N | - | Y | - | N | N | N | Y | NORMAL=normal closure, FORCED=forced closure | `NORMAL` |
+| 443 | Request Status | `status` | `varchar(20)` | N | N | - | Y | `'DRAFT'` | N | N | N | Y | DRAFT=being drafted, REVIEW=under review, APPROVAL=under approval, APPROVED=completed, REJECTED=rejected, CANCELLED=cancelled | `REVIEW` |
+| 444 | Closure Reason | `reason` | `text` | N | N | - | N | - | N | N | N | Y | Required for a forced closure | - |
+| 445 | Progress at Request | `progress_snapshot` | `numeric(5,2)` | N | N | - | Y | - | N | N | N | Y | Progress at the time of the request, as shown on the closure confirmation screen. Excludes RTM | `100.00` |
+| 446 | Requester ID | `requested_by` | `uuid` | N | Y | `app_user.user_id` | N | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 447 | Requested At | `requested_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Request time value | `2026-09-01T00:00:00Z` |
+| 448 | Closure Approval Workflow ID | `workflow_instance_id` | `uuid` | N | Y | `workflow_instance.workflow_instance_id` | N | - | N | Y | N | Y | References workflow_instance.workflow_instance_id | `00000000-0000-0000-0000-000000000001` |
+| 449 | Closure Processed At | `completed_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Closure processing time value | `2026-09-01T00:00:00Z` |
+| 450 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Creation time value | `2026-09-01T00:00:00Z` |
+| 451 | Created By | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 452 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Update time value | `2026-09-01T00:00:00Z` |
+| 453 | Updated By | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
 
 #### Constraints
 
@@ -2026,24 +2028,24 @@ Signers are linked through the electronic signature and approval workflow proces
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 453 | VP Revision ID | `vp_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of this row | `00000000-0000-0000-0000-000000000001` |
-| 454 | Cross-revision Logical ID | `vp_key` | `uuid` | N | N | - | Y | `gen_random_uuid()` | N | Y | N | Y | Identifier retained across revisions. Distinct from the revision row PK | `00000000-0000-0000-0000-000000000001` |
-| 455 | Project ID | `project_id` | `uuid` | N | Y | `validation_project.project_id` | Y | - | N | Y | N | Y | References validation_project.project_id | `00000000-0000-0000-0000-000000000001` |
-| 456 | Plan Title | `title` | `varchar(255)` | N | N | - | Y | - | N | N | N | Y | Display title of the project validation plan | `System Validation Plan` |
-| 457 | Display Version | `version` | `varchar(20)` | N | N | - | Y | `'ver1'` | N | N | N | Y | Version shown on screen for this revision | `ver1` |
-| 458 | Revision Number | `revision_number` | `integer` | N | N | - | Y | `1` | N | N | N | Y | Increments from 1 per logical key | `1` |
-| 459 | Revision Reason | `revision_reason` | `text` | N | N | - | N | - | N | N | N | Y | Reason for change entered when revising. Required when revision_number ≥ 2 | `Requirement change` |
-| 460 | Is Current Revision | `is_current_version` | `boolean` | N | N | - | Y | `TRUE` | N | Y | N | Y | Current revision of the same logical key. Distinct from whether it is the latest approved version | `TRUE` |
-| 461 | Approval Status | `status` | `varchar(20)` | N | N | - | Y | `'DRAFT'` | N | N | N | Y | DRAFT (being drafted) / REVIEW (under review) / APPROVAL (under approval) / APPROVED (approved) / REJECTED (rejected) / CANCELLED (cancelled). REJECTED and CANCELLED are terminal states of this revision; any later change is handled as a new revision | `DRAFT` |
-| 462 | Approval Workflow ID | `workflow_instance_id` | `uuid` | N | Y | `workflow_instance.workflow_instance_id` | N | - | N | Y | N | Y | Business approval workflow of this revision. Reviewers, approvers and signatures are looked up from the linked workflow / processing history | `00000000-0000-0000-0000-000000000001` |
-| 463 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Created At | `2026-09-01T00:00:00Z` |
-| 464 | Created By | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
-| 465 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Updated At | `2026-09-01T00:00:00Z` |
-| 466 | Updated By | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
-| 467 | Lifecycle Status | `lifecycle_status` | `varchar(20)` | N | N | - | Y | `'ACTIVE'` | N | N | N | Y | ACTIVE / DISPOSED. Separate from the approval status | `ACTIVE` |
-| 468 | Disposed At | `disposed_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Time the disposal approval was completed | `2026-09-01T00:00:00Z` |
-| 469 | Disposal Reason | `disposal_reason` | `text` | N | N | - | N | - | N | N | N | Y | Disposal Reason | - |
-| 470 | Disposal Approval Workflow ID | `disposal_workflow_id` | `uuid` | N | Y | `workflow_instance.workflow_instance_id` | N | - | N | Y | N | Y | References workflow_instance.workflow_instance_id | `00000000-0000-0000-0000-000000000001` |
+| 454 | VP Revision ID | `vp_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of this row | `00000000-0000-0000-0000-000000000001` |
+| 455 | Cross-revision Logical ID | `vp_key` | `uuid` | N | N | - | Y | `gen_random_uuid()` | N | Y | N | Y | Identifier retained across revisions. Distinct from the revision row PK | `00000000-0000-0000-0000-000000000001` |
+| 456 | Project ID | `project_id` | `uuid` | N | Y | `validation_project.project_id` | Y | - | N | Y | N | Y | References validation_project.project_id | `00000000-0000-0000-0000-000000000001` |
+| 457 | Plan Title | `title` | `varchar(255)` | N | N | - | Y | - | N | N | N | Y | Display title of the project validation plan | `System Validation Plan` |
+| 458 | Display Version | `version` | `varchar(20)` | N | N | - | Y | `'ver1'` | N | N | N | Y | Version shown on screen for this revision | `ver1` |
+| 459 | Revision Number | `revision_number` | `integer` | N | N | - | Y | `1` | N | N | N | Y | Increments from 1 per logical key | `1` |
+| 460 | Revision Reason | `revision_reason` | `text` | N | N | - | N | - | N | N | N | Y | Reason for change entered when revising. Required when revision_number ≥ 2 | `Requirement change` |
+| 461 | Is Current Revision | `is_current_version` | `boolean` | N | N | - | Y | `TRUE` | N | Y | N | Y | Current revision of the same logical key. Distinct from whether it is the latest approved version | `TRUE` |
+| 462 | Approval Status | `status` | `varchar(20)` | N | N | - | Y | `'DRAFT'` | N | N | N | Y | DRAFT (being drafted) / REVIEW (under review) / APPROVAL (under approval) / APPROVED (approved) / REJECTED (rejected) / CANCELLED (cancelled). REJECTED and CANCELLED are terminal states of this revision; any later change is handled as a new revision | `DRAFT` |
+| 463 | Approval Workflow ID | `workflow_instance_id` | `uuid` | N | Y | `workflow_instance.workflow_instance_id` | N | - | N | Y | N | Y | Business approval workflow of this revision. Reviewers, approvers and signatures are looked up from the linked workflow / processing history | `00000000-0000-0000-0000-000000000001` |
+| 464 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Created At | `2026-09-01T00:00:00Z` |
+| 465 | Created By | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 466 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Updated At | `2026-09-01T00:00:00Z` |
+| 467 | Updated By | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 468 | Lifecycle Status | `lifecycle_status` | `varchar(20)` | N | N | - | Y | `'ACTIVE'` | N | N | N | Y | ACTIVE / DISPOSED. Separate from the approval status | `ACTIVE` |
+| 469 | Disposed At | `disposed_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Time the disposal approval was completed | `2026-09-01T00:00:00Z` |
+| 470 | Disposal Reason | `disposal_reason` | `text` | N | N | - | N | - | N | N | N | Y | Disposal Reason | - |
+| 471 | Disposal Approval Workflow ID | `disposal_workflow_id` | `uuid` | N | Y | `workflow_instance.workflow_instance_id` | N | - | N | Y | N | Y | References workflow_instance.workflow_instance_id | `00000000-0000-0000-0000-000000000001` |
 
 #### Constraints
 
@@ -2088,19 +2090,19 @@ All revisions of the same vp_key belong to the same project. Revision creation a
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 471 | Section ID | `vp_section_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of this row | `00000000-0000-0000-0000-000000000001` |
-| 472 | VP Revision ID | `vp_id` | `uuid` | N | Y | `vp_plan.vp_id` | Y | - | N | Y | N | Y | References vp_plan.vp_id | `00000000-0000-0000-0000-000000000001` |
-| 473 | Section Logical Key | `section_key` | `varchar(100)` | N | N | - | Y | - | N | N | N | Y | Section identification key retained across revisions | `purpose` |
-| 474 | Section Title | `title` | `varchar(255)` | N | N | - | Y | - | N | N | N | Y | Section Title | `Purpose` |
-| 475 | Section Content | `content` | `text` | N | N | - | Y | - | N | N | N | Y | Section Content | `Validation purpose of this plan` |
-| 476 | Translated Title | `translated_title` | `varchar(255)` | N | N | - | N | - | N | N | N | Y | English translation of the section title. Shown below the original in 'View English version'; NULL before translation | `Purpose` |
-| 477 | Translated Content | `translated_content` | `text` | N | N | - | N | - | N | N | N | Y | English translation of the section content. Filled by direct input or by applying an AI translation; re-applying overwrites the previous translation. The original (title, content) is not changed. The translation fields (translated_title, translated_content) are signed together with the original as one VP document, so they are included in the signed payload (signed_payload); after approval, a translation is corrected in a new revision and approved again, like the original | `Validation purpose of this plan` |
-| 478 | Display Order | `sort_order` | `integer` | N | N | - | Y | - | N | N | N | Y | Display Order | `1` |
-| 479 | Included in Deliverable | `is_enabled` | `boolean` | N | N | - | Y | `TRUE` | N | N | N | Y | Included in Deliverable | `TRUE` |
-| 480 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Created At | `2026-09-01T00:00:00Z` |
-| 481 | Created By | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
-| 482 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Updated At | `2026-09-01T00:00:00Z` |
-| 483 | Updated By | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 472 | Section ID | `vp_section_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of this row | `00000000-0000-0000-0000-000000000001` |
+| 473 | VP Revision ID | `vp_id` | `uuid` | N | Y | `vp_plan.vp_id` | Y | - | N | Y | N | Y | References vp_plan.vp_id | `00000000-0000-0000-0000-000000000001` |
+| 474 | Section Logical Key | `section_key` | `varchar(100)` | N | N | - | Y | - | N | N | N | Y | Section identification key retained across revisions | `purpose` |
+| 475 | Section Title | `title` | `varchar(255)` | N | N | - | Y | - | N | N | N | Y | Section Title | `Purpose` |
+| 476 | Section Content | `content` | `text` | N | N | - | Y | - | N | N | N | Y | Section Content | `Validation purpose of this plan` |
+| 477 | Translated Title | `translated_title` | `varchar(255)` | N | N | - | N | - | N | N | N | Y | English translation of the section title. Shown below the original in 'View English version'; NULL before translation | `Purpose` |
+| 478 | Translated Content | `translated_content` | `text` | N | N | - | N | - | N | N | N | Y | English translation of the section content. Filled by direct input or by applying an AI translation; re-applying overwrites the previous translation. The original (title, content) is not changed. The translation fields (translated_title, translated_content) are signed together with the original as one VP document, so they are included in the signed payload (signed_payload); after approval, a translation is corrected in a new revision and approved again, like the original | `Validation purpose of this plan` |
+| 479 | Display Order | `sort_order` | `integer` | N | N | - | Y | - | N | N | N | Y | Display Order | `1` |
+| 480 | Included in Deliverable | `is_enabled` | `boolean` | N | N | - | Y | `TRUE` | N | N | N | Y | Included in Deliverable | `TRUE` |
+| 481 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Created At | `2026-09-01T00:00:00Z` |
+| 482 | Created By | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 483 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Updated At | `2026-09-01T00:00:00Z` |
+| 484 | Updated By | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
 
 #### Constraints
 
@@ -2140,23 +2142,23 @@ Adding a section creates a new section row immediately, without an input popup. 
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 484 | QIA ID | `qia_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of the QIA assessment | `00000000-0000-0000-0000-000000000001` |
-| 485 | Project ID | `project_id` | `uuid` | N | Y | `validation_project.project_id` | Y | - | Y | Y | N | Y | References validation_project.project_id | `00000000-0000-0000-0000-000000000001` |
-| 486 | Part 11 Q1 Electronic Records Replace Paper Records | `p11_q1` | `varchar(3)` | N | N | - | N | - | N | N | N | Y | Do electronic records replace paper records? Answer Yes / No. NULL while unanswered during authoring; required when the QIA document is submitted | `No` |
-| 487 | Part 11 Q2 Electronic Signatures Used | `p11_q2` | `varchar(3)` | N | N | - | N | - | N | N | N | Y | Are electronic signatures used? Answer Yes / No. NULL while unanswered during authoring; required when the QIA document is submitted | `No` |
-| 488 | Part 11 Q3 Record History Is Regulatory Evidence | `p11_q3` | `varchar(3)` | N | N | - | N | - | N | N | N | Y | Is the record creation/change history regulatory evidence? Answer Yes / No. NULL while unanswered during authoring; required when the QIA document is submitted | `No` |
-| 489 | Part 11 Q4 Access Control / User Identification Required | `p11_q4` | `varchar(3)` | N | N | - | N | - | N | N | N | Y | Are access control and user identification required? Answer Yes / No. NULL while unanswered during authoring; required when the QIA document is submitted | `No` |
-| 490 | Part 11 Q5 Long-term Retention / Retrieval Required | `p11_q5` | `varchar(3)` | N | N | - | N | - | N | N | N | Y | Is long-term retention and retrieval of records required? Answer Yes / No. NULL while unanswered during authoring; required when the QIA document is submitted | `No` |
-| 491 | Part 11 Q6 Electronic Record Transfer Between Systems | `p11_q6` | `varchar(3)` | N | N | - | N | - | N | N | N | Y | Are electronic records transferred between systems? Answer Yes / No. NULL while unanswered during authoring; required when the QIA document is submitted | `No` |
-| 492 | Part11 Assessment Conclusion | `part11_result` | `text` | N | N | - | N | - | N | N | N | N | Display value calculated automatically from the 6 answers. NULL (not evaluated) if any question is unanswered; when all are answered, applicable if at least one is Yes and not applicable if all are No. Not entered directly | `Part 11 not applicable` |
-| 493 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record creation time (UTC) | `2026-08-26T00:00:00Z` |
-| 494 | Question Set Version | `question_set_version` | `varchar(50)` | N | N | - | Y | `'UI-P11-1'` | N | N | N | Y | Version that fixes the wording and order of the 6 questions | `UI-P11-1` |
-| 495 | Judgment Rule Version | `rule_version` | `varchar(50)` | N | N | - | Y | `'UI-P11-1'` | N | N | N | Y | Version of the rule that judges "applicable" if one or more of the answers are Yes | `UI-P11-1` |
-| 496 | Created By | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
-| 497 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Updated At | `2026-09-01T00:00:00Z` |
-| 498 | Updated By | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
-| 499 | Applied Questions Original Content | `question_set_snapshot` | `jsonb` | N | N | - | Y | - | N | N | N | Y | {version,questions:[{question_id,field_name,text,sort_order,answer_options}]}. Stores all questions, wording, order and answer options of the selected version. | - |
-| 500 | Applied Judgment Rule Original Content | `rule_snapshot` | `jsonb` | N | N | - | Y | - | N | N | N | Y | {version,input_fields,normalization,expression,result_mapping}. Full definition including the logical expression, answer interpretation and judgment value mapping | - |
+| 485 | QIA ID | `qia_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of the QIA assessment | `00000000-0000-0000-0000-000000000001` |
+| 486 | Project ID | `project_id` | `uuid` | N | Y | `validation_project.project_id` | Y | - | Y | Y | N | Y | References validation_project.project_id | `00000000-0000-0000-0000-000000000001` |
+| 487 | Part 11 Q1 Electronic Records Replace Paper Records | `p11_q1` | `varchar(3)` | N | N | - | N | - | N | N | N | Y | Do electronic records replace paper records? Answer Yes / No. NULL while unanswered during authoring; required when the QIA document is submitted | `No` |
+| 488 | Part 11 Q2 Electronic Signatures Used | `p11_q2` | `varchar(3)` | N | N | - | N | - | N | N | N | Y | Are electronic signatures used? Answer Yes / No. NULL while unanswered during authoring; required when the QIA document is submitted | `No` |
+| 489 | Part 11 Q3 Record History Is Regulatory Evidence | `p11_q3` | `varchar(3)` | N | N | - | N | - | N | N | N | Y | Is the record creation/change history regulatory evidence? Answer Yes / No. NULL while unanswered during authoring; required when the QIA document is submitted | `No` |
+| 490 | Part 11 Q4 Access Control / User Identification Required | `p11_q4` | `varchar(3)` | N | N | - | N | - | N | N | N | Y | Are access control and user identification required? Answer Yes / No. NULL while unanswered during authoring; required when the QIA document is submitted | `No` |
+| 491 | Part 11 Q5 Long-term Retention / Retrieval Required | `p11_q5` | `varchar(3)` | N | N | - | N | - | N | N | N | Y | Is long-term retention and retrieval of records required? Answer Yes / No. NULL while unanswered during authoring; required when the QIA document is submitted | `No` |
+| 492 | Part 11 Q6 Electronic Record Transfer Between Systems | `p11_q6` | `varchar(3)` | N | N | - | N | - | N | N | N | Y | Are electronic records transferred between systems? Answer Yes / No. NULL while unanswered during authoring; required when the QIA document is submitted | `No` |
+| 493 | Part11 Assessment Conclusion | `part11_result` | `text` | N | N | - | N | - | N | N | N | N | Display value calculated automatically from the 6 answers. NULL (not evaluated) if any question is unanswered; when all are answered, applicable if at least one is Yes and not applicable if all are No. Not entered directly | `Part 11 not applicable` |
+| 494 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record creation time (UTC) | `2026-08-26T00:00:00Z` |
+| 495 | Question Set Version | `question_set_version` | `varchar(50)` | N | N | - | Y | `'UI-P11-1'` | N | N | N | Y | Version that fixes the wording and order of the 6 questions | `UI-P11-1` |
+| 496 | Judgment Rule Version | `rule_version` | `varchar(50)` | N | N | - | Y | `'UI-P11-1'` | N | N | N | Y | Version of the rule that judges "applicable" if one or more of the answers are Yes | `UI-P11-1` |
+| 497 | Created By | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 498 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Updated At | `2026-09-01T00:00:00Z` |
+| 499 | Updated By | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 500 | Applied Questions Original Content | `question_set_snapshot` | `jsonb` | N | N | - | Y | - | N | N | N | Y | {version,questions:[{question_id,field_name,text,sort_order,answer_options}]}. Stores all questions, wording, order and answer options of the selected version. | - |
+| 501 | Applied Judgment Rule Original Content | `rule_snapshot` | `jsonb` | N | N | - | Y | - | N | N | N | Y | {version,input_fields,normalization,expression,result_mapping}. Full definition including the logical expression, answer interpretation and judgment value mapping | - |
 
 #### Constraints
 
@@ -2199,29 +2201,29 @@ Even if the common Part 11 answers or the applied definitions change, the evalua
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 501 | QIA Module Item ID | `qia_module_item_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of the QIA module assessment item | `00000000-0000-0000-0000-000000000001` |
-| 502 | Cross-revision Logical ID | `module_key` | `uuid` | N | N | - | Y | `gen_random_uuid()` | N | Y | N | Y | Identifier retained across revisions. Distinct from the revision row PK | `00000000-0000-0000-0000-000000000001` |
-| 503 | QIA ID | `qia_id` | `uuid` | N | Y | `qia_assessment.qia_id` | Y | - | N | Y | N | Y | Identifier of the parent QIA assessment | `00000000-0000-0000-0000-000000000001` |
-| 504 | Module Code | `module_code` | `varchar(20)` | N | N | - | N | - | N | Y | N | Y | Optional internal module code. Distinct from the on-screen approval number item_number | `MOD-001` |
-| 505 | Module Name | `module_name` | `varchar(100)` | N | N | - | Y | - | N | Y | N | Y | Parent module name | `Quality Management` |
-| 506 | Module Description | `module_description` | `text` | N | N | - | N | - | N | N | N | Y | Description of the scope and purpose of the module | `Overall assessment related to quality management` |
-| 507 | Assessment Result | `result_type` | `varchar(20)` | N | N | - | N | - | N | N | N | N | Aggregation cache of the process judgments. NULL (not evaluated) if there are no processes or any process has an unanswered question; otherwise GXP if at least one process is GXP, else NON_GXP. Not edited directly | `GXP` |
-| 508 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record creation time (UTC) | `2026-08-26T10:00:00Z` |
-| 509 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record last update time (UTC) | `2026-08-26T10:00:00Z` |
-| 510 | Module Display Order | `sort_order` | `integer` | N | N | - | Y | `1` | N | N | N | Y | Module Display Order | `1` |
-| 511 | Display Version | `version` | `varchar(20)` | N | N | - | Y | `'ver1'` | N | N | N | Y | Version shown on screen for this revision | `ver1` |
-| 512 | Revision Number | `revision_number` | `integer` | N | N | - | Y | `1` | N | N | N | Y | Increments from 1 per logical key | `1` |
-| 513 | Revision Reason | `revision_reason` | `text` | N | N | - | N | - | N | N | N | Y | Reason for change entered when revising. Required when revision_number ≥ 2 | `Requirement change` |
-| 514 | Is Current Revision | `is_current_version` | `boolean` | N | N | - | Y | `TRUE` | N | Y | N | Y | Current revision of the same logical key. Distinct from whether it is the latest approved version | `TRUE` |
-| 515 | Approval Status | `status` | `varchar(20)` | N | N | - | Y | `'DRAFT'` | N | N | N | Y | DRAFT (being drafted) / REVIEW (under review) / APPROVAL (under approval) / APPROVED (approved) / REJECTED (rejected) / CANCELLED (cancelled). REJECTED and CANCELLED are terminal states of this revision; any later change is handled as a new revision | `DRAFT` |
-| 516 | Approval Workflow ID | `workflow_instance_id` | `uuid` | N | Y | `workflow_instance.workflow_instance_id` | N | - | N | Y | N | Y | Business approval workflow of this revision. Reviewers, approvers and signatures are looked up from the linked workflow / processing history | `00000000-0000-0000-0000-000000000001` |
-| 517 | Item Approval Number | `item_number` | `varchar(50)` | N | N | - | N | - | N | N | N | Y | Assigned at first approval. NULL for drafts; the same number is kept across revisions | `QIA-001` |
-| 518 | Created By | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
-| 519 | Updated By | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
-| 520 | Lifecycle Status | `lifecycle_status` | `varchar(20)` | N | N | - | Y | `'ACTIVE'` | N | N | N | Y | ACTIVE / DISPOSED. Separate from the approval status | `ACTIVE` |
-| 521 | Disposed At | `disposed_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Time the disposal approval was completed | `2026-09-01T00:00:00Z` |
-| 522 | Disposal Reason | `disposal_reason` | `text` | N | N | - | N | - | N | N | N | Y | Disposal Reason | - |
-| 523 | Disposal Approval Workflow ID | `disposal_workflow_id` | `uuid` | N | Y | `workflow_instance.workflow_instance_id` | N | - | N | Y | N | Y | References workflow_instance.workflow_instance_id | `00000000-0000-0000-0000-000000000001` |
+| 502 | QIA Module Item ID | `qia_module_item_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of the QIA module assessment item | `00000000-0000-0000-0000-000000000001` |
+| 503 | Cross-revision Logical ID | `module_key` | `uuid` | N | N | - | Y | `gen_random_uuid()` | N | Y | N | Y | Identifier retained across revisions. Distinct from the revision row PK | `00000000-0000-0000-0000-000000000001` |
+| 504 | QIA ID | `qia_id` | `uuid` | N | Y | `qia_assessment.qia_id` | Y | - | N | Y | N | Y | Identifier of the parent QIA assessment | `00000000-0000-0000-0000-000000000001` |
+| 505 | Module Code | `module_code` | `varchar(20)` | N | N | - | N | - | N | Y | N | Y | Optional internal module code. Distinct from the on-screen approval number item_number | `MOD-001` |
+| 506 | Module Name | `module_name` | `varchar(100)` | N | N | - | Y | - | N | Y | N | Y | Parent module name | `Quality Management` |
+| 507 | Module Description | `module_description` | `text` | N | N | - | N | - | N | N | N | Y | Description of the scope and purpose of the module | `Overall assessment related to quality management` |
+| 508 | Assessment Result | `result_type` | `varchar(20)` | N | N | - | N | - | N | N | N | N | Aggregation cache of the process judgments. NULL (not evaluated) if there are no processes or any process has an unanswered question; otherwise GXP if at least one process is GXP, else NON_GXP. Not edited directly | `GXP` |
+| 509 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record creation time (UTC) | `2026-08-26T10:00:00Z` |
+| 510 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record last update time (UTC) | `2026-08-26T10:00:00Z` |
+| 511 | Module Display Order | `sort_order` | `integer` | N | N | - | Y | `1` | N | N | N | Y | Module Display Order | `1` |
+| 512 | Display Version | `version` | `varchar(20)` | N | N | - | Y | `'ver1'` | N | N | N | Y | Version shown on screen for this revision | `ver1` |
+| 513 | Revision Number | `revision_number` | `integer` | N | N | - | Y | `1` | N | N | N | Y | Increments from 1 per logical key | `1` |
+| 514 | Revision Reason | `revision_reason` | `text` | N | N | - | N | - | N | N | N | Y | Reason for change entered when revising. Required when revision_number ≥ 2 | `Requirement change` |
+| 515 | Is Current Revision | `is_current_version` | `boolean` | N | N | - | Y | `TRUE` | N | Y | N | Y | Current revision of the same logical key. Distinct from whether it is the latest approved version | `TRUE` |
+| 516 | Approval Status | `status` | `varchar(20)` | N | N | - | Y | `'DRAFT'` | N | N | N | Y | DRAFT (being drafted) / REVIEW (under review) / APPROVAL (under approval) / APPROVED (approved) / REJECTED (rejected) / CANCELLED (cancelled). REJECTED and CANCELLED are terminal states of this revision; any later change is handled as a new revision | `DRAFT` |
+| 517 | Approval Workflow ID | `workflow_instance_id` | `uuid` | N | Y | `workflow_instance.workflow_instance_id` | N | - | N | Y | N | Y | Business approval workflow of this revision. Reviewers, approvers and signatures are looked up from the linked workflow / processing history | `00000000-0000-0000-0000-000000000001` |
+| 518 | Item Approval Number | `item_number` | `varchar(50)` | N | N | - | N | - | N | N | N | Y | Assigned at first approval. NULL for drafts; the same number is kept across revisions | `QIA-001` |
+| 519 | Created By | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 520 | Updated By | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 521 | Lifecycle Status | `lifecycle_status` | `varchar(20)` | N | N | - | Y | `'ACTIVE'` | N | N | N | Y | ACTIVE / DISPOSED. Separate from the approval status | `ACTIVE` |
+| 522 | Disposed At | `disposed_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Time the disposal approval was completed | `2026-09-01T00:00:00Z` |
+| 523 | Disposal Reason | `disposal_reason` | `text` | N | N | - | N | - | N | N | N | Y | Disposal Reason | - |
+| 524 | Disposal Approval Workflow ID | `disposal_workflow_id` | `uuid` | N | Y | `workflow_instance.workflow_instance_id` | N | - | N | Y | N | Y | References workflow_instance.workflow_instance_id | `00000000-0000-0000-0000-000000000001` |
 
 #### Constraints
 
@@ -2272,31 +2274,31 @@ All revisions of the same module_key belong to the same project. The item number
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 524 | Process ID | `qia_process_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of this row | `00000000-0000-0000-0000-000000000001` |
-| 525 | Module Revision ID | `qia_module_item_id` | `uuid` | N | Y | `qia_module_item.qia_module_item_id` | Y | - | N | Y | N | Y | References qia_module_item.qia_module_item_id | `00000000-0000-0000-0000-000000000001` |
-| 526 | Process Logical ID | `process_key` | `uuid` | N | N | - | Y | `gen_random_uuid()` | N | N | N | Y | Process identifier retained across module revisions | `00000000-0000-0000-0000-000000000001` |
-| 527 | Internal Process Code | `process_code` | `varchar(50)` | N | N | - | N | - | N | N | N | Y | Internal Process Code | - |
-| 528 | Process Name | `process_name` | `varchar(100)` | N | N | - | Y | - | N | N | N | Y | Process Name | `Test result entry` |
-| 529 | Process Description | `process_description` | `text` | N | N | - | N | - | N | N | N | Y | Process Description | - |
-| 530 | Display Order | `sort_order` | `integer` | N | N | - | Y | `1` | N | N | N | Y | Display Order | `1` |
-| 531 | Question Set Version | `question_set_version` | `varchar(50)` | N | N | - | Y | `'UI-GXP-1'` | N | N | N | Y | Question Set Version | `UI-GXP-1` |
-| 532 | Judgment Rule Version | `rule_version` | `varchar(50)` | N | N | - | Y | `'UI-GXP-1'` | N | N | N | Y | Judgment Rule Version | `UI-GXP-1` |
-| 533 | GxP Q1 | `q1_val` | `varchar(5)` | N | N | - | N | - | N | N | N | Y | Does it directly affect product quality, patient safety or data integrity? Answer O / X. NULL while unanswered during authoring; required when the module is submitted | `X` |
-| 534 | GxP Q2 | `q2_val` | `varchar(5)` | N | N | - | N | - | N | N | N | Y | Does it create or process data used for GxP decision-making? Answer O / X. NULL while unanswered during authoring; required when the module is submitted | `X` |
-| 535 | GxP Q3 | `q3_val` | `varchar(5)` | N | N | - | N | - | N | N | N | Y | Does it support batch release or quality approval procedures? Answer O / X. NULL while unanswered during authoring; required when the module is submitted | `X` |
-| 536 | GxP Q4 | `q4_val` | `varchar(5)` | N | N | - | N | - | N | N | N | Y | Is it used for regulatory submissions or as inspection evidence? Answer O / X. NULL while unanswered during authoring; required when the module is submitted | `X` |
-| 537 | GxP Q5 | `q5_val` | `varchar(5)` | N | N | - | N | - | N | N | N | Y | Does it create, modify or retain electronic records? Answer O / X. NULL while unanswered during authoring; required when the module is submitted | `X` |
-| 538 | GxP Q6 | `q6_val` | `varchar(5)` | N | N | - | N | - | N | N | N | Y | Does it control critical parameters of equipment or processes? Answer O / X. NULL while unanswered during authoring; required when the module is submitted | `X` |
-| 539 | GxP Q7 | `q7_val` | `varchar(5)` | N | N | - | N | - | N | N | N | Y | Does it support deviation, CAPA or change control processes? Answer O / X. NULL while unanswered during authoring; required when the module is submitted | `X` |
-| 540 | GxP Q8 | `q8_val` | `varchar(5)` | N | N | - | N | - | N | N | N | Y | Do user permissions control access to quality-related functions? Answer O / X. NULL while unanswered during authoring; required when the module is submitted | `X` |
-| 541 | GxP Q9 | `q9_val` | `varchar(5)` | N | N | - | N | - | N | N | N | Y | Does it exchange critical data with external GxP systems? Answer O / X. NULL while unanswered during authoring; required when the module is submitted | `X` |
-| 542 | GxP Q10 | `q10_val` | `varchar(5)` | N | N | - | N | - | N | N | N | Y | Does a backup/restore failure affect GxP records? Answer O / X. NULL while unanswered during authoring; required when the module is submitted | `X` |
-| 543 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Created At | `2026-09-01T00:00:00Z` |
-| 544 | Created By | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
-| 545 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Updated At | `2026-09-01T00:00:00Z` |
-| 546 | Updated By | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
-| 547 | Applied Questions Original Content | `question_set_snapshot` | `jsonb` | N | N | - | Y | - | N | N | N | Y | {version,questions:[{question_id,field_name,text,sort_order,answer_options}]}. Stores all questions, wording, order and answer options of the selected version. | - |
-| 548 | Applied Judgment Rule Original Content | `rule_snapshot` | `jsonb` | N | N | - | Y | - | N | N | N | Y | {version,input_fields,normalization,expression,result_mapping}. Full definition including the logical expression, answer interpretation and judgment value mapping | - |
+| 525 | Process ID | `qia_process_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of this row | `00000000-0000-0000-0000-000000000001` |
+| 526 | Module Revision ID | `qia_module_item_id` | `uuid` | N | Y | `qia_module_item.qia_module_item_id` | Y | - | N | Y | N | Y | References qia_module_item.qia_module_item_id | `00000000-0000-0000-0000-000000000001` |
+| 527 | Process Logical ID | `process_key` | `uuid` | N | N | - | Y | `gen_random_uuid()` | N | N | N | Y | Process identifier retained across module revisions | `00000000-0000-0000-0000-000000000001` |
+| 528 | Internal Process Code | `process_code` | `varchar(50)` | N | N | - | N | - | N | N | N | Y | Internal Process Code | - |
+| 529 | Process Name | `process_name` | `varchar(100)` | N | N | - | Y | - | N | N | N | Y | Process Name | `Test result entry` |
+| 530 | Process Description | `process_description` | `text` | N | N | - | N | - | N | N | N | Y | Process Description | - |
+| 531 | Display Order | `sort_order` | `integer` | N | N | - | Y | `1` | N | N | N | Y | Display Order | `1` |
+| 532 | Question Set Version | `question_set_version` | `varchar(50)` | N | N | - | Y | `'UI-GXP-1'` | N | N | N | Y | Question Set Version | `UI-GXP-1` |
+| 533 | Judgment Rule Version | `rule_version` | `varchar(50)` | N | N | - | Y | `'UI-GXP-1'` | N | N | N | Y | Judgment Rule Version | `UI-GXP-1` |
+| 534 | GxP Q1 | `q1_val` | `varchar(5)` | N | N | - | N | - | N | N | N | Y | Does it directly affect product quality, patient safety or data integrity? Answer O / X. NULL while unanswered during authoring; required when the module is submitted | `X` |
+| 535 | GxP Q2 | `q2_val` | `varchar(5)` | N | N | - | N | - | N | N | N | Y | Does it create or process data used for GxP decision-making? Answer O / X. NULL while unanswered during authoring; required when the module is submitted | `X` |
+| 536 | GxP Q3 | `q3_val` | `varchar(5)` | N | N | - | N | - | N | N | N | Y | Does it support batch release or quality approval procedures? Answer O / X. NULL while unanswered during authoring; required when the module is submitted | `X` |
+| 537 | GxP Q4 | `q4_val` | `varchar(5)` | N | N | - | N | - | N | N | N | Y | Is it used for regulatory submissions or as inspection evidence? Answer O / X. NULL while unanswered during authoring; required when the module is submitted | `X` |
+| 538 | GxP Q5 | `q5_val` | `varchar(5)` | N | N | - | N | - | N | N | N | Y | Does it create, modify or retain electronic records? Answer O / X. NULL while unanswered during authoring; required when the module is submitted | `X` |
+| 539 | GxP Q6 | `q6_val` | `varchar(5)` | N | N | - | N | - | N | N | N | Y | Does it control critical parameters of equipment or processes? Answer O / X. NULL while unanswered during authoring; required when the module is submitted | `X` |
+| 540 | GxP Q7 | `q7_val` | `varchar(5)` | N | N | - | N | - | N | N | N | Y | Does it support deviation, CAPA or change control processes? Answer O / X. NULL while unanswered during authoring; required when the module is submitted | `X` |
+| 541 | GxP Q8 | `q8_val` | `varchar(5)` | N | N | - | N | - | N | N | N | Y | Do user permissions control access to quality-related functions? Answer O / X. NULL while unanswered during authoring; required when the module is submitted | `X` |
+| 542 | GxP Q9 | `q9_val` | `varchar(5)` | N | N | - | N | - | N | N | N | Y | Does it exchange critical data with external GxP systems? Answer O / X. NULL while unanswered during authoring; required when the module is submitted | `X` |
+| 543 | GxP Q10 | `q10_val` | `varchar(5)` | N | N | - | N | - | N | N | N | Y | Does a backup/restore failure affect GxP records? Answer O / X. NULL while unanswered during authoring; required when the module is submitted | `X` |
+| 544 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Created At | `2026-09-01T00:00:00Z` |
+| 545 | Created By | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 546 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Updated At | `2026-09-01T00:00:00Z` |
+| 547 | Updated By | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 548 | Applied Questions Original Content | `question_set_snapshot` | `jsonb` | N | N | - | Y | - | N | N | N | Y | {version,questions:[{question_id,field_name,text,sort_order,answer_options}]}. Stores all questions, wording, order and answer options of the selected version. | - |
+| 549 | Applied Judgment Rule Original Content | `rule_snapshot` | `jsonb` | N | N | - | Y | - | N | N | N | Y | {version,input_fields,normalization,expression,result_mapping}. Full definition including the logical expression, answer interpretation and judgment value mapping | - |
 
 #### Constraints
 
@@ -2342,28 +2344,28 @@ To change the questions, rules or answers of an approved module, create a new re
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 549 | Audit ID | `audit_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of the vendor audit | `00000000-0000-0000-0000-000000000001` |
-| 550 | Cross-revision Logical ID | `audit_key` | `uuid` | N | N | - | Y | `gen_random_uuid()` | N | Y | N | Y | Identifier retained across revisions. Distinct from the revision row PK | `00000000-0000-0000-0000-000000000001` |
-| 551 | Project ID | `project_id` | `uuid` | N | Y | `validation_project.project_id` | Y | - | N | Y | N | Y | References validation_project.project_id | `00000000-0000-0000-0000-000000000001` |
-| 552 | Document Number | `document_number` | `varchar(100)` | N | N | - | N | - | N | Y | N | Y | Assigned at first approval. NULL for drafts; revisions of the same logical key keep the number | `VA-001` |
-| 553 | Vendor Name | `vendor_name` | `varchar(100)` | N | N | - | Y | - | N | Y | N | Y | Name of the vendor being audited | `Sample Vendor` |
-| 554 | Audit Date | `audit_date` | `date` | N | N | - | Y | - | N | N | N | Y | Date the audit was actually performed. Entered by the author; on revision, the value from the previous revision is copied | `2026-09-16` |
-| 555 | Auditor | `auditor_name` | `varchar(100)` | N | N | - | Y | - | N | N | Y | Y | Display name of the auditor who performed the audit, as of the time of entry. The history is preserved even if the user name changes; on revision, the value from the previous revision is copied | `Gildong Hong · reviewer@example.test` |
-| 556 | Display Version | `version` | `varchar(20)` | N | N | - | Y | `'ver1'` | N | N | N | Y | Version shown on screen for this revision | `ver1` |
-| 557 | Revision Number | `revision_number` | `integer` | N | N | - | Y | `1` | N | N | N | Y | Increments from 1 per logical key | `1` |
-| 558 | Revision Reason | `revision_reason` | `text` | N | N | - | N | - | N | N | N | Y | Reason for change entered when revising. Required when revision_number ≥ 2 | `Requirement change` |
-| 559 | Is Current Revision | `is_current_version` | `boolean` | N | N | - | Y | `TRUE` | N | Y | N | Y | Current revision of the same logical key. Distinct from whether it is the latest approved version | `TRUE` |
-| 560 | Approval Status | `status` | `varchar(20)` | N | N | - | Y | `'DRAFT'` | N | N | N | Y | DRAFT (being drafted) / REVIEW (under review) / APPROVAL (under approval) / APPROVED (approved) / REJECTED (rejected) / CANCELLED (cancelled). REJECTED and CANCELLED are terminal states of this revision; any later change is handled as a new revision | `DRAFT` |
-| 561 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record creation time (UTC) | `2026-08-26T00:00:00Z` |
-| 562 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record last update time (UTC) | `2026-08-26T00:00:00Z` |
-| 563 | Auditor Account ID | `auditor_user_id` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Account of the auditor who performed the audit. Selected by the author; on revision, the value from the previous revision is copied | `00000000-0000-0000-0000-000000000001` |
-| 564 | Approval Workflow ID | `workflow_instance_id` | `uuid` | N | Y | `workflow_instance.workflow_instance_id` | N | - | N | Y | N | Y | Business approval workflow of this revision. Reviewers, approvers and signatures are looked up from the linked workflow / processing history | `00000000-0000-0000-0000-000000000001` |
-| 565 | Created By | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
-| 566 | Updated By | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
-| 567 | Lifecycle Status | `lifecycle_status` | `varchar(20)` | N | N | - | Y | `'ACTIVE'` | N | N | N | Y | ACTIVE / DISPOSED. Separate from the approval status | `ACTIVE` |
-| 568 | Disposed At | `disposed_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Time the disposal approval was completed | `2026-09-01T00:00:00Z` |
-| 569 | Disposal Reason | `disposal_reason` | `text` | N | N | - | N | - | N | N | N | Y | Disposal Reason | - |
-| 570 | Disposal Approval Workflow ID | `disposal_workflow_id` | `uuid` | N | Y | `workflow_instance.workflow_instance_id` | N | - | N | Y | N | Y | References workflow_instance.workflow_instance_id | `00000000-0000-0000-0000-000000000001` |
+| 550 | Audit ID | `audit_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of the vendor audit | `00000000-0000-0000-0000-000000000001` |
+| 551 | Cross-revision Logical ID | `audit_key` | `uuid` | N | N | - | Y | `gen_random_uuid()` | N | Y | N | Y | Identifier retained across revisions. Distinct from the revision row PK | `00000000-0000-0000-0000-000000000001` |
+| 552 | Project ID | `project_id` | `uuid` | N | Y | `validation_project.project_id` | Y | - | N | Y | N | Y | References validation_project.project_id | `00000000-0000-0000-0000-000000000001` |
+| 553 | Document Number | `document_number` | `varchar(100)` | N | N | - | N | - | N | Y | N | Y | Assigned at first approval. NULL for drafts; revisions of the same logical key keep the number | `VA-001` |
+| 554 | Vendor Name | `vendor_name` | `varchar(100)` | N | N | - | Y | - | N | Y | N | Y | Name of the vendor being audited | `Sample Vendor` |
+| 555 | Audit Date | `audit_date` | `date` | N | N | - | Y | - | N | N | N | Y | Date the audit was actually performed. Entered by the author; on revision, the value from the previous revision is copied | `2026-09-16` |
+| 556 | Auditor | `auditor_name` | `varchar(100)` | N | N | - | Y | - | N | N | Y | Y | Display name of the auditor who performed the audit, as of the time of entry. The history is preserved even if the user name changes; on revision, the value from the previous revision is copied | `Gildong Hong · reviewer@example.test` |
+| 557 | Display Version | `version` | `varchar(20)` | N | N | - | Y | `'ver1'` | N | N | N | Y | Version shown on screen for this revision | `ver1` |
+| 558 | Revision Number | `revision_number` | `integer` | N | N | - | Y | `1` | N | N | N | Y | Increments from 1 per logical key | `1` |
+| 559 | Revision Reason | `revision_reason` | `text` | N | N | - | N | - | N | N | N | Y | Reason for change entered when revising. Required when revision_number ≥ 2 | `Requirement change` |
+| 560 | Is Current Revision | `is_current_version` | `boolean` | N | N | - | Y | `TRUE` | N | Y | N | Y | Current revision of the same logical key. Distinct from whether it is the latest approved version | `TRUE` |
+| 561 | Approval Status | `status` | `varchar(20)` | N | N | - | Y | `'DRAFT'` | N | N | N | Y | DRAFT (being drafted) / REVIEW (under review) / APPROVAL (under approval) / APPROVED (approved) / REJECTED (rejected) / CANCELLED (cancelled). REJECTED and CANCELLED are terminal states of this revision; any later change is handled as a new revision | `DRAFT` |
+| 562 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record creation time (UTC) | `2026-08-26T00:00:00Z` |
+| 563 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record last update time (UTC) | `2026-08-26T00:00:00Z` |
+| 564 | Auditor Account ID | `auditor_user_id` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Account of the auditor who performed the audit. Selected by the author; on revision, the value from the previous revision is copied | `00000000-0000-0000-0000-000000000001` |
+| 565 | Approval Workflow ID | `workflow_instance_id` | `uuid` | N | Y | `workflow_instance.workflow_instance_id` | N | - | N | Y | N | Y | Business approval workflow of this revision. Reviewers, approvers and signatures are looked up from the linked workflow / processing history | `00000000-0000-0000-0000-000000000001` |
+| 566 | Created By | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 567 | Updated By | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 568 | Lifecycle Status | `lifecycle_status` | `varchar(20)` | N | N | - | Y | `'ACTIVE'` | N | N | N | Y | ACTIVE / DISPOSED. Separate from the approval status | `ACTIVE` |
+| 569 | Disposed At | `disposed_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Time the disposal approval was completed | `2026-09-01T00:00:00Z` |
+| 570 | Disposal Reason | `disposal_reason` | `text` | N | N | - | N | - | N | N | N | Y | Disposal Reason | - |
+| 571 | Disposal Approval Workflow ID | `disposal_workflow_id` | `uuid` | N | Y | `workflow_instance.workflow_instance_id` | N | - | N | Y | N | Y | References workflow_instance.workflow_instance_id | `00000000-0000-0000-0000-000000000001` |
 
 #### Constraints
 
@@ -2410,32 +2412,32 @@ All revisions of the same audit_key belong to the same project. The item number 
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 571 | Requirement ID | `requirement_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of the requirement | `00000000-0000-0000-0000-000000000001` |
-| 572 | Cross-revision Logical ID | `requirement_key` | `uuid` | N | N | - | Y | `gen_random_uuid()` | N | Y | N | Y | Identifier retained across revisions. Distinct from the revision row PK | `00000000-0000-0000-0000-000000000001` |
-| 573 | Project ID | `project_id` | `uuid` | N | Y | `validation_project.project_id` | Y | - | N | Y | N | Y | References validation_project.project_id | `00000000-0000-0000-0000-000000000001` |
-| 574 | Item Number | `item_number` | `varchar(50)` | N | N | - | N | - | N | Y | N | Y | Assigned at first approval. NULL for drafts; revisions of the same logical key keep the number | `URS-001` |
-| 575 | Major Category | `category` | `varchar(100)` | N | N | - | Y | - | N | Y | N | Y | URS major category name. Selected from the validation_category list or entered directly, and not linked to the category table. When registered from a library or system package, the source category names are copied | `Computerized systems` |
-| 576 | Middle Category | `middle_category` | `varchar(100)` | N | N | - | Y | - | N | N | N | Y | URS middle category name. Entered in the same way as category | `Common controls` |
-| 577 | Sub Category | `sub_category` | `varchar(100)` | N | N | - | Y | - | N | N | N | Y | URS sub category name. Entered in the same way as category, and also used as the item name on the screen because there is no function name column | `Common electronic records` |
-| 578 | Requirement Details | `requirement_text` | `text` | N | N | - | Y | - | N | N | N | Y | Detailed specification of the requirement | `On electronic signature, the signer ID, signing date/time...` |
-| 579 | Regulatory Basis | `regulation` | `text` | N | N | - | N | - | N | N | N | Y | Manually entered regulatory basis, or original text not linked to the master. Formal clause links are managed in requirement_regulation | `CSV regulatory basis review note` |
-| 580 | Approval Status | `status` | `varchar(20)` | N | N | - | Y | `'DRAFT'` | N | N | N | Y | DRAFT (being drafted) / REVIEW (under review) / APPROVAL (under approval) / APPROVED (approved) / REJECTED (rejected) / CANCELLED (cancelled). REJECTED and CANCELLED are terminal states of this revision; any later change is handled as a new revision | `DRAFT` |
-| 581 | Display Version | `version` | `varchar(20)` | N | N | - | Y | `'ver1'` | N | N | N | Y | Version shown on screen for this revision | `ver1` |
-| 582 | Revision Number | `revision_number` | `integer` | N | N | - | Y | `1` | N | N | N | Y | Increments from 1 per logical key | `1` |
-| 583 | Is Current Revision | `is_current_version` | `boolean` | N | N | - | Y | `TRUE` | N | Y | N | Y | Current revision of the same logical key. Distinct from whether it is the latest approved version | `TRUE` |
-| 584 | Revision Reason | `revision_reason` | `text` | N | N | - | N | - | N | N | N | Y | Reason for change entered when revising. Required when revision_number ≥ 2 | `Requirement change` |
-| 585 | Author ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Identifier of the requirement author | `00000000-0000-0000-0000-000000000001` |
-| 586 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record creation time (UTC) | `2026-08-26T00:00:00Z` |
-| 587 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record last update time (UTC) | `2026-08-26T00:00:00Z` |
-| 588 | Approval Workflow ID | `workflow_instance_id` | `uuid` | N | Y | `workflow_instance.workflow_instance_id` | N | - | N | Y | N | Y | Business approval workflow of this revision. Reviewers, approvers and signatures are looked up from the linked workflow / processing history | `00000000-0000-0000-0000-000000000001` |
-| 589 | Updated By | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
-| 590 | Lifecycle Status | `lifecycle_status` | `varchar(20)` | N | N | - | Y | `'ACTIVE'` | N | N | N | Y | ACTIVE / DISPOSED. Separate from the approval status | `ACTIVE` |
-| 591 | Disposed At | `disposed_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Time the disposal approval was completed | `2026-09-01T00:00:00Z` |
-| 592 | Disposal Reason | `disposal_reason` | `text` | N | N | - | N | - | N | N | N | Y | Disposal Reason | - |
-| 593 | Disposal Approval Workflow ID | `disposal_workflow_id` | `uuid` | N | Y | `workflow_instance.workflow_instance_id` | N | - | N | Y | N | Y | References workflow_instance.workflow_instance_id | `00000000-0000-0000-0000-000000000001` |
-| 594 | Registration Source | `source_type` | `varchar(30)` | N | N | - | Y | `'MANUAL'` | N | N | N | Y | MANUAL / LIBRARY / SYSTEM_PACKAGE / AI_DRAFT | `MANUAL` |
-| 595 | Source Library ID | `source_library_id` | `uuid` | N | Y | `library_item.library_id` | N | - | N | Y | N | Y | References library_item.library_id. Stores the source library item when registered from the library or a system package | `00000000-0000-0000-0000-000000000001` |
-| 596 | Other Source Identifier | `source_reference` | `varchar(200)` | N | N | - | N | - | N | N | N | Y | Identifier of the system package or AI draft. For a system package, stores the system's sub category code. Not a DB FK because the source is external/polymorphic | `C7-2-1` |
+| 572 | Requirement ID | `requirement_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of the requirement | `00000000-0000-0000-0000-000000000001` |
+| 573 | Cross-revision Logical ID | `requirement_key` | `uuid` | N | N | - | Y | `gen_random_uuid()` | N | Y | N | Y | Identifier retained across revisions. Distinct from the revision row PK | `00000000-0000-0000-0000-000000000001` |
+| 574 | Project ID | `project_id` | `uuid` | N | Y | `validation_project.project_id` | Y | - | N | Y | N | Y | References validation_project.project_id | `00000000-0000-0000-0000-000000000001` |
+| 575 | Item Number | `item_number` | `varchar(50)` | N | N | - | N | - | N | Y | N | Y | Assigned at first approval. NULL for drafts; revisions of the same logical key keep the number | `URS-001` |
+| 576 | Major Category | `category` | `varchar(100)` | N | N | - | Y | - | N | Y | N | Y | URS major category name. Selected from the validation_category list or entered directly, and not linked to the category table. When registered from a library or system package, the source category names are copied | `Computerized systems` |
+| 577 | Middle Category | `middle_category` | `varchar(100)` | N | N | - | Y | - | N | N | N | Y | URS middle category name. Entered in the same way as category | `Common controls` |
+| 578 | Sub Category | `sub_category` | `varchar(100)` | N | N | - | Y | - | N | N | N | Y | URS sub category name. Entered in the same way as category, and also used as the item name on the screen because there is no function name column | `Common electronic records` |
+| 579 | Requirement Details | `requirement_text` | `text` | N | N | - | Y | - | N | N | N | Y | Detailed specification of the requirement | `On electronic signature, the signer ID, signing date/time...` |
+| 580 | Regulatory Basis | `regulation` | `text` | N | N | - | N | - | N | N | N | Y | Manually entered regulatory basis, or original text not linked to the master. Formal clause links are managed in requirement_regulation | `CSV regulatory basis review note` |
+| 581 | Approval Status | `status` | `varchar(20)` | N | N | - | Y | `'DRAFT'` | N | N | N | Y | DRAFT (being drafted) / REVIEW (under review) / APPROVAL (under approval) / APPROVED (approved) / REJECTED (rejected) / CANCELLED (cancelled). REJECTED and CANCELLED are terminal states of this revision; any later change is handled as a new revision | `DRAFT` |
+| 582 | Display Version | `version` | `varchar(20)` | N | N | - | Y | `'ver1'` | N | N | N | Y | Version shown on screen for this revision | `ver1` |
+| 583 | Revision Number | `revision_number` | `integer` | N | N | - | Y | `1` | N | N | N | Y | Increments from 1 per logical key | `1` |
+| 584 | Is Current Revision | `is_current_version` | `boolean` | N | N | - | Y | `TRUE` | N | Y | N | Y | Current revision of the same logical key. Distinct from whether it is the latest approved version | `TRUE` |
+| 585 | Revision Reason | `revision_reason` | `text` | N | N | - | N | - | N | N | N | Y | Reason for change entered when revising. Required when revision_number ≥ 2 | `Requirement change` |
+| 586 | Author ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Identifier of the requirement author | `00000000-0000-0000-0000-000000000001` |
+| 587 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record creation time (UTC) | `2026-08-26T00:00:00Z` |
+| 588 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record last update time (UTC) | `2026-08-26T00:00:00Z` |
+| 589 | Approval Workflow ID | `workflow_instance_id` | `uuid` | N | Y | `workflow_instance.workflow_instance_id` | N | - | N | Y | N | Y | Business approval workflow of this revision. Reviewers, approvers and signatures are looked up from the linked workflow / processing history | `00000000-0000-0000-0000-000000000001` |
+| 590 | Updated By | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 591 | Lifecycle Status | `lifecycle_status` | `varchar(20)` | N | N | - | Y | `'ACTIVE'` | N | N | N | Y | ACTIVE / DISPOSED. Separate from the approval status | `ACTIVE` |
+| 592 | Disposed At | `disposed_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Time the disposal approval was completed | `2026-09-01T00:00:00Z` |
+| 593 | Disposal Reason | `disposal_reason` | `text` | N | N | - | N | - | N | N | N | Y | Disposal Reason | - |
+| 594 | Disposal Approval Workflow ID | `disposal_workflow_id` | `uuid` | N | Y | `workflow_instance.workflow_instance_id` | N | - | N | Y | N | Y | References workflow_instance.workflow_instance_id | `00000000-0000-0000-0000-000000000001` |
+| 595 | Registration Source | `source_type` | `varchar(30)` | N | N | - | Y | `'MANUAL'` | N | N | N | Y | MANUAL / LIBRARY / SYSTEM_PACKAGE / AI_DRAFT | `MANUAL` |
+| 596 | Source Library ID | `source_library_id` | `uuid` | N | Y | `library_item.library_id` | N | - | N | Y | N | Y | References library_item.library_id. Stores the source library item when registered from the library or a system package | `00000000-0000-0000-0000-000000000001` |
+| 597 | Other Source Identifier | `source_reference` | `varchar(200)` | N | N | - | N | - | N | N | N | Y | Identifier of the system package or AI draft. For a system package, stores the system's sub category code. Not a DB FK because the source is external/polymorphic | `C7-2-1` |
 
 #### Constraints
 
@@ -2491,29 +2493,29 @@ All revisions of the same requirement_key belong to the same project. The item n
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 597 | FDS ID | `fds_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | FDS identifier (PK) | `00000000-0000-0000-0000-000000000001` |
-| 598 | Cross-revision Logical ID | `fds_key` | `uuid` | N | N | - | Y | `gen_random_uuid()` | N | Y | N | Y | Identifier retained across revisions. Distinct from the revision row PK | `00000000-0000-0000-0000-000000000001` |
-| 599 | Project ID | `project_id` | `uuid` | N | Y | `validation_project.project_id` | Y | - | N | Y | N | Y | Associated Validation project ID | `00000000-0000-0000-0000-000000000001` |
-| 600 | FDS Number | `fds_no` | `varchar(50)` | N | N | - | N | - | N | N | N | Y | Assigned at first approval. NULL for drafts; revisions of the same logical key keep the number | `FDS-001` |
-| 601 | FDS Document Name | `title` | `varchar(255)` | N | N | - | Y | - | N | N | N | Y | The uploaded file name is used as the display title of the design document | `FDS_ver1.pdf` |
-| 602 | Display Version | `version` | `varchar(20)` | N | N | - | Y | `'ver1'` | N | N | N | Y | Version shown on screen for this revision | `ver1` |
-| 603 | Revision Number | `revision_number` | `integer` | N | N | - | Y | `1` | N | N | N | Y | Increments from 1 per logical key | `1` |
-| 604 | Revision Reason | `revision_reason` | `text` | N | N | - | N | - | N | N | N | Y | Reason for change entered when revising. Required when revision_number ≥ 2 | `Requirement change` |
-| 605 | Is Current Revision | `is_current_version` | `boolean` | N | N | - | Y | `TRUE` | N | Y | N | Y | Current revision of the same logical key. Distinct from whether it is the latest approved version | `TRUE` |
-| 606 | Approval Status | `status` | `varchar(20)` | N | N | - | Y | `'DRAFT'` | N | N | N | Y | DRAFT (being drafted) / REVIEW (under review) / APPROVAL (under approval) / APPROVED (approved) / REJECTED (rejected) / CANCELLED (cancelled). REJECTED and CANCELLED are terminal states of this revision; any later change is handled as a new revision | `DRAFT` |
-| 607 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record creation time (UTC) | `2026-08-26T00:00:00Z` |
-| 608 | Author ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Identifier of the FDS author | `00000000-0000-0000-0000-000000000001` |
-| 609 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record last update time (UTC) | `2026-08-26T00:00:00Z` |
-| 610 | Updated By ID | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Identifier of the user who last updated the FDS | `00000000-0000-0000-0000-000000000001` |
-| 611 | Deleted At | `deleted_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Deletion time of an unapproved draft. Items with approval history go through disposal approval instead of deletion | `2026-09-01T00:00:00Z` |
-| 612 | Approval Workflow ID | `workflow_instance_id` | `uuid` | N | Y | `workflow_instance.workflow_instance_id` | N | - | N | Y | N | Y | Business approval workflow of this revision. Reviewers, approvers and signatures are looked up from the linked workflow / processing history | `00000000-0000-0000-0000-000000000001` |
-| 613 | Lifecycle Status | `lifecycle_status` | `varchar(20)` | N | N | - | Y | `'ACTIVE'` | N | N | N | Y | ACTIVE / DISPOSED. Separate from the approval status | `ACTIVE` |
-| 614 | Disposed At | `disposed_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Time the disposal approval was completed | `2026-09-01T00:00:00Z` |
-| 615 | Disposal Reason | `disposal_reason` | `text` | N | N | - | N | - | N | N | N | Y | Disposal Reason | - |
-| 616 | Disposal Approval Workflow ID | `disposal_workflow_id` | `uuid` | N | Y | `workflow_instance.workflow_instance_id` | N | - | N | Y | N | Y | References workflow_instance.workflow_instance_id | `00000000-0000-0000-0000-000000000001` |
-| 617 | Uploaded File ID | `file_id` | `uuid` | N | Y | `file_asset.file_id` | N | - | N | Y | N | Y | File uploaded for this design revision. Replacing it creates a new revision row and a new file ID. May be NULL for a draft (DRAFT) created before the file scan; it is filled per file_link_request (PRIMARY_FILE) when the scan passes. Required unless DRAFT (ck_fds_spec_file_required) | `00000000-0000-0000-0000-000000000001` |
-| 618 | Uploaded At | `uploaded_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Time this file revision was uploaded | `2026-09-01T00:00:00Z` |
-| 619 | Uploader ID | `uploaded_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 598 | FDS ID | `fds_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | FDS identifier (PK) | `00000000-0000-0000-0000-000000000001` |
+| 599 | Cross-revision Logical ID | `fds_key` | `uuid` | N | N | - | Y | `gen_random_uuid()` | N | Y | N | Y | Identifier retained across revisions. Distinct from the revision row PK | `00000000-0000-0000-0000-000000000001` |
+| 600 | Project ID | `project_id` | `uuid` | N | Y | `validation_project.project_id` | Y | - | N | Y | N | Y | Associated Validation project ID | `00000000-0000-0000-0000-000000000001` |
+| 601 | FDS Number | `fds_no` | `varchar(50)` | N | N | - | N | - | N | N | N | Y | Assigned at first approval. NULL for drafts; revisions of the same logical key keep the number | `FDS-001` |
+| 602 | FDS Document Name | `title` | `varchar(255)` | N | N | - | Y | - | N | N | N | Y | The uploaded file name is used as the display title of the design document | `FDS_ver1.pdf` |
+| 603 | Display Version | `version` | `varchar(20)` | N | N | - | Y | `'ver1'` | N | N | N | Y | Version shown on screen for this revision | `ver1` |
+| 604 | Revision Number | `revision_number` | `integer` | N | N | - | Y | `1` | N | N | N | Y | Increments from 1 per logical key | `1` |
+| 605 | Revision Reason | `revision_reason` | `text` | N | N | - | N | - | N | N | N | Y | Reason for change entered when revising. Required when revision_number ≥ 2 | `Requirement change` |
+| 606 | Is Current Revision | `is_current_version` | `boolean` | N | N | - | Y | `TRUE` | N | Y | N | Y | Current revision of the same logical key. Distinct from whether it is the latest approved version | `TRUE` |
+| 607 | Approval Status | `status` | `varchar(20)` | N | N | - | Y | `'DRAFT'` | N | N | N | Y | DRAFT (being drafted) / REVIEW (under review) / APPROVAL (under approval) / APPROVED (approved) / REJECTED (rejected) / CANCELLED (cancelled). REJECTED and CANCELLED are terminal states of this revision; any later change is handled as a new revision | `DRAFT` |
+| 608 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record creation time (UTC) | `2026-08-26T00:00:00Z` |
+| 609 | Author ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Identifier of the FDS author | `00000000-0000-0000-0000-000000000001` |
+| 610 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record last update time (UTC) | `2026-08-26T00:00:00Z` |
+| 611 | Updated By ID | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Identifier of the user who last updated the FDS | `00000000-0000-0000-0000-000000000001` |
+| 612 | Deleted At | `deleted_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Deletion time of an unapproved draft. Items with approval history go through disposal approval instead of deletion | `2026-09-01T00:00:00Z` |
+| 613 | Approval Workflow ID | `workflow_instance_id` | `uuid` | N | Y | `workflow_instance.workflow_instance_id` | N | - | N | Y | N | Y | Business approval workflow of this revision. Reviewers, approvers and signatures are looked up from the linked workflow / processing history | `00000000-0000-0000-0000-000000000001` |
+| 614 | Lifecycle Status | `lifecycle_status` | `varchar(20)` | N | N | - | Y | `'ACTIVE'` | N | N | N | Y | ACTIVE / DISPOSED. Separate from the approval status | `ACTIVE` |
+| 615 | Disposed At | `disposed_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Time the disposal approval was completed | `2026-09-01T00:00:00Z` |
+| 616 | Disposal Reason | `disposal_reason` | `text` | N | N | - | N | - | N | N | N | Y | Disposal Reason | - |
+| 617 | Disposal Approval Workflow ID | `disposal_workflow_id` | `uuid` | N | Y | `workflow_instance.workflow_instance_id` | N | - | N | Y | N | Y | References workflow_instance.workflow_instance_id | `00000000-0000-0000-0000-000000000001` |
+| 618 | Uploaded File ID | `file_id` | `uuid` | N | Y | `file_asset.file_id` | N | - | N | Y | N | Y | File uploaded for this design revision. Replacing it creates a new revision row and a new file ID. May be NULL for a draft (DRAFT) created before the file scan; it is filled per file_link_request (PRIMARY_FILE) when the scan passes. Required unless DRAFT (ck_fds_spec_file_required) | `00000000-0000-0000-0000-000000000001` |
+| 619 | Uploaded At | `uploaded_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Time this file revision was uploaded | `2026-09-01T00:00:00Z` |
+| 620 | Uploader ID | `uploaded_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
 
 #### Constraints
 
@@ -2565,29 +2567,29 @@ All revisions of the same fds_key belong to the same project. The item number fd
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 620 | DDS ID | `dds_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of the DDS document | `00000000-0000-0000-0000-000000000001` |
-| 621 | Cross-revision Logical ID | `dds_key` | `uuid` | N | N | - | Y | `gen_random_uuid()` | N | Y | N | Y | Identifier retained across revisions. Distinct from the revision row PK | `00000000-0000-0000-0000-000000000001` |
-| 622 | Project ID | `project_id` | `uuid` | N | Y | `validation_project.project_id` | Y | - | N | Y | N | Y | Validation project to which the DDS belongs | `00000000-0000-0000-0000-000000000001` |
-| 623 | DDS Number | `dds_no` | `varchar(50)` | N | N | - | N | - | N | Y | N | Y | Assigned at first approval. NULL for drafts; revisions of the same logical key keep the number | `DDS-001` |
-| 624 | Document Title | `title` | `varchar(255)` | N | N | - | Y | - | N | N | N | Y | The uploaded file name is used as the display title of the design document | `DDS_ver1.pdf` |
-| 625 | Display Version | `version` | `varchar(20)` | N | N | - | Y | `'ver1'` | N | N | N | Y | Version shown on screen for this revision | `ver1` |
-| 626 | Revision Number | `revision_number` | `integer` | N | N | - | Y | `1` | N | N | N | Y | Increments from 1 per logical key | `1` |
-| 627 | Revision Reason | `revision_reason` | `text` | N | N | - | N | - | N | N | N | Y | Reason for change entered when revising. Required when revision_number ≥ 2 | `Requirement change` |
-| 628 | Is Current Revision | `is_current_version` | `boolean` | N | N | - | Y | `TRUE` | N | Y | N | Y | Current revision of the same logical key. Distinct from whether it is the latest approved version | `TRUE` |
-| 629 | Approval Status | `status` | `varchar(20)` | N | N | - | Y | `'DRAFT'` | N | N | N | Y | DRAFT (being drafted) / REVIEW (under review) / APPROVAL (under approval) / APPROVED (approved) / REJECTED (rejected) / CANCELLED (cancelled). REJECTED and CANCELLED are terminal states of this revision; any later change is handled as a new revision | `DRAFT` |
-| 630 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | DDS creation time (UTC) | `2026-09-01T10:00:00Z` |
-| 631 | Author ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | User who authored the DDS | `00000000-0000-0000-0000-000000000001` |
-| 632 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | DDS last update time (UTC) | `2026-09-01T10:00:00Z` |
-| 633 | Updated By ID | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | User who last updated the DDS | `00000000-0000-0000-0000-000000000001` |
-| 634 | Deleted At | `deleted_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Deletion time of an unapproved draft. Items with approval history go through disposal approval instead of deletion | `2026-09-02T10:00:00Z` |
-| 635 | Approval Workflow ID | `workflow_instance_id` | `uuid` | N | Y | `workflow_instance.workflow_instance_id` | N | - | N | Y | N | Y | Business approval workflow of this revision. Reviewers, approvers and signatures are looked up from the linked workflow / processing history | `00000000-0000-0000-0000-000000000001` |
-| 636 | Lifecycle Status | `lifecycle_status` | `varchar(20)` | N | N | - | Y | `'ACTIVE'` | N | N | N | Y | ACTIVE / DISPOSED. Separate from the approval status | `ACTIVE` |
-| 637 | Disposed At | `disposed_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Time the disposal approval was completed | `2026-09-02T10:00:00Z` |
-| 638 | Disposal Reason | `disposal_reason` | `text` | N | N | - | N | - | N | N | N | Y | Disposal Reason | - |
-| 639 | Disposal Approval Workflow ID | `disposal_workflow_id` | `uuid` | N | Y | `workflow_instance.workflow_instance_id` | N | - | N | Y | N | Y | References workflow_instance.workflow_instance_id | `00000000-0000-0000-0000-000000000001` |
-| 640 | Uploaded File ID | `file_id` | `uuid` | N | Y | `file_asset.file_id` | N | - | N | Y | N | Y | File uploaded for this design revision. Replacing it creates a new revision row and a new file ID. May be NULL for a draft (DRAFT) created before the file scan; when the scan passes, it is filled according to file_link_request (PRIMARY_FILE). Required unless DRAFT (ck_dds_spec_file_required) | `00000000-0000-0000-0000-000000000001` |
-| 641 | Uploaded At | `uploaded_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Time this file revision was uploaded | `2026-09-01T00:00:00Z` |
-| 642 | Uploader ID | `uploaded_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 621 | DDS ID | `dds_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of the DDS document | `00000000-0000-0000-0000-000000000001` |
+| 622 | Cross-revision Logical ID | `dds_key` | `uuid` | N | N | - | Y | `gen_random_uuid()` | N | Y | N | Y | Identifier retained across revisions. Distinct from the revision row PK | `00000000-0000-0000-0000-000000000001` |
+| 623 | Project ID | `project_id` | `uuid` | N | Y | `validation_project.project_id` | Y | - | N | Y | N | Y | Validation project to which the DDS belongs | `00000000-0000-0000-0000-000000000001` |
+| 624 | DDS Number | `dds_no` | `varchar(50)` | N | N | - | N | - | N | Y | N | Y | Assigned at first approval. NULL for drafts; revisions of the same logical key keep the number | `DDS-001` |
+| 625 | Document Title | `title` | `varchar(255)` | N | N | - | Y | - | N | N | N | Y | The uploaded file name is used as the display title of the design document | `DDS_ver1.pdf` |
+| 626 | Display Version | `version` | `varchar(20)` | N | N | - | Y | `'ver1'` | N | N | N | Y | Version shown on screen for this revision | `ver1` |
+| 627 | Revision Number | `revision_number` | `integer` | N | N | - | Y | `1` | N | N | N | Y | Increments from 1 per logical key | `1` |
+| 628 | Revision Reason | `revision_reason` | `text` | N | N | - | N | - | N | N | N | Y | Reason for change entered when revising. Required when revision_number ≥ 2 | `Requirement change` |
+| 629 | Is Current Revision | `is_current_version` | `boolean` | N | N | - | Y | `TRUE` | N | Y | N | Y | Current revision of the same logical key. Distinct from whether it is the latest approved version | `TRUE` |
+| 630 | Approval Status | `status` | `varchar(20)` | N | N | - | Y | `'DRAFT'` | N | N | N | Y | DRAFT (being drafted) / REVIEW (under review) / APPROVAL (under approval) / APPROVED (approved) / REJECTED (rejected) / CANCELLED (cancelled). REJECTED and CANCELLED are terminal states of this revision; any later change is handled as a new revision | `DRAFT` |
+| 631 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | DDS creation time (UTC) | `2026-09-01T10:00:00Z` |
+| 632 | Author ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | User who authored the DDS | `00000000-0000-0000-0000-000000000001` |
+| 633 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | DDS last update time (UTC) | `2026-09-01T10:00:00Z` |
+| 634 | Updated By ID | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | User who last updated the DDS | `00000000-0000-0000-0000-000000000001` |
+| 635 | Deleted At | `deleted_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Deletion time of an unapproved draft. Items with approval history go through disposal approval instead of deletion | `2026-09-02T10:00:00Z` |
+| 636 | Approval Workflow ID | `workflow_instance_id` | `uuid` | N | Y | `workflow_instance.workflow_instance_id` | N | - | N | Y | N | Y | Business approval workflow of this revision. Reviewers, approvers and signatures are looked up from the linked workflow / processing history | `00000000-0000-0000-0000-000000000001` |
+| 637 | Lifecycle Status | `lifecycle_status` | `varchar(20)` | N | N | - | Y | `'ACTIVE'` | N | N | N | Y | ACTIVE / DISPOSED. Separate from the approval status | `ACTIVE` |
+| 638 | Disposed At | `disposed_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Time the disposal approval was completed | `2026-09-02T10:00:00Z` |
+| 639 | Disposal Reason | `disposal_reason` | `text` | N | N | - | N | - | N | N | N | Y | Disposal Reason | - |
+| 640 | Disposal Approval Workflow ID | `disposal_workflow_id` | `uuid` | N | Y | `workflow_instance.workflow_instance_id` | N | - | N | Y | N | Y | References workflow_instance.workflow_instance_id | `00000000-0000-0000-0000-000000000001` |
+| 641 | Uploaded File ID | `file_id` | `uuid` | N | Y | `file_asset.file_id` | N | - | N | Y | N | Y | File uploaded for this design revision. Replacing it creates a new revision row and a new file ID. May be NULL for a draft (DRAFT) created before the file scan; when the scan passes, it is filled according to file_link_request (PRIMARY_FILE). Required unless DRAFT (ck_dds_spec_file_required) | `00000000-0000-0000-0000-000000000001` |
+| 642 | Uploaded At | `uploaded_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Time this file revision was uploaded | `2026-09-01T00:00:00Z` |
+| 643 | Uploader ID | `uploaded_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
 
 #### Constraints
 
@@ -2639,14 +2641,14 @@ All revisions of the same dds_key belong to the same project. The item number dd
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 643 | DQ ID | `dq_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | DQ assessment document identifier (PK) | `00000000-0000-0000-0000-000000000001` |
-| 644 | Project ID | `project_id` | `uuid` | N | Y | `validation_project.project_id` | Y | - | N | Y | N | Y | Associated Validation project ID | `00000000-0000-0000-0000-000000000001` |
-| 645 | Document Title | `title` | `varchar(255)` | N | N | - | Y | - | N | N | N | Y | Design qualification assessment document title | `Design Qualification Assessment (URS → FDS/DDS Mapping)` |
-| 646 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record creation time (UTC) | `2026-08-26T00:00:00Z` |
-| 647 | Author ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | DQ author identifier | `00000000-0000-0000-0000-000000000001` |
-| 648 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record last update time (UTC) | `2026-08-26T00:00:00Z` |
-| 649 | Updated By ID | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | DQ updater identifier | `00000000-0000-0000-0000-000000000001` |
-| 650 | Deleted At | `deleted_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Soft-deletion time | `2026-09-01T00:00:00Z` |
+| 644 | DQ ID | `dq_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | DQ assessment document identifier (PK) | `00000000-0000-0000-0000-000000000001` |
+| 645 | Project ID | `project_id` | `uuid` | N | Y | `validation_project.project_id` | Y | - | N | Y | N | Y | Associated Validation project ID | `00000000-0000-0000-0000-000000000001` |
+| 646 | Document Title | `title` | `varchar(255)` | N | N | - | Y | - | N | N | N | Y | Design qualification assessment document title | `Design Qualification Assessment (URS → FDS/DDS Mapping)` |
+| 647 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record creation time (UTC) | `2026-08-26T00:00:00Z` |
+| 648 | Author ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | DQ author identifier | `00000000-0000-0000-0000-000000000001` |
+| 649 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record last update time (UTC) | `2026-08-26T00:00:00Z` |
+| 650 | Updated By ID | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | DQ updater identifier | `00000000-0000-0000-0000-000000000001` |
+| 651 | Deleted At | `deleted_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Soft-deletion time | `2026-09-01T00:00:00Z` |
 
 #### Constraints
 
@@ -2680,37 +2682,37 @@ Per-item business approval/revision is managed in the child table, and the numbe
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 651 | DQ Item ID | `dq_item_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | DQ detail item identifier (PK) | `00000000-0000-0000-0000-000000000001` |
-| 652 | Cross-revision Logical ID | `dq_item_key` | `uuid` | N | N | - | Y | `gen_random_uuid()` | N | Y | N | Y | Identifier retained across revisions. Distinct from the revision row PK | `00000000-0000-0000-0000-000000000001` |
-| 653 | DQ ID | `dq_id` | `uuid` | N | Y | `dq_assessment.dq_id` | Y | - | N | Y | N | Y | Parent DQ document identifier | `00000000-0000-0000-0000-000000000001` |
-| 654 | URS Item ID | `requirement_id` | `uuid` | N | Y | `requirement.requirement_id` | Y | - | N | Y | N | Y | Identifier of the URS being mapped (FK) | `00000000-0000-0000-0000-000000000001` |
-| 655 | URS Number | `urs_no` | `varchar(50)` | N | N | - | Y | - | N | N | N | Y | Snapshot of the number of the approved revision referenced by requirement_id. Not entered directly | `URS-001` |
-| 656 | URS Requirement | `urs_description` | `text` | N | N | - | Y | - | N | N | N | Y | Snapshot of the requirement content of the approved revision referenced by requirement_id. Not entered directly | `User login and electronic signature function` |
-| 657 | Judgment | `result_status` | `varchar(10)` | N | N | - | N | - | N | N | N | Y | PASS / FAIL / NA. NA = not applicable; NULL if not yet judged | `PASS` |
-| 658 | Remarks | `remarks` | `text` | N | N | - | N | - | N | N | N | Y | Review-related notes and remarks | `Confirmed that the design is reflected in FDS and DDS` |
-| 659 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record creation time (UTC) | `2026-08-26T00:00:00Z` |
-| 660 | Author ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Item author identifier | `00000000-0000-0000-0000-000000000001` |
-| 661 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record last update time (UTC) | `2026-08-26T00:00:00Z` |
-| 662 | Updated By ID | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Item updater identifier | `00000000-0000-0000-0000-000000000001` |
-| 663 | Deleted At | `deleted_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Deletion time of an unapproved draft. Items with approval history go through disposal approval instead of deletion | `2026-09-01T00:00:00Z` |
-| 664 | FDS Approved Revision ID | `fds_revision_id` | `uuid` | N | Y | `fds_spec.fds_id` | N | - | N | Y | N | Y | References fds_spec.fds_id | `00000000-0000-0000-0000-000000000001` |
-| 665 | FDS Review Comment | `fds_comment` | `text` | N | N | - | N | - | N | N | N | Y | FDS Review Comment | - |
-| 666 | DDS Approved Revision ID | `dds_revision_id` | `uuid` | N | Y | `dds_spec.dds_id` | N | - | N | Y | N | Y | References dds_spec.dds_id | `00000000-0000-0000-0000-000000000001` |
-| 667 | DDS Review Comment | `dds_comment` | `text` | N | N | - | N | - | N | N | N | Y | DDS Review Comment | - |
-| 668 | Fail Reason | `fail_reason` | `text` | N | N | - | N | - | N | N | N | Y | Fail Reason | - |
-| 669 | Judgment Performer ID | `executed_by` | `uuid` | N | Y | `app_user.user_id` | N | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
-| 670 | Judgment Time | `executed_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Judgment Time | `2026-09-01T00:00:00Z` |
-| 671 | Display Version | `version` | `varchar(20)` | N | N | - | Y | `'ver1'` | N | N | N | Y | Version shown on screen for this revision | `ver1` |
-| 672 | Revision Number | `revision_number` | `integer` | N | N | - | Y | `1` | N | N | N | Y | Increments from 1 per logical key | `1` |
-| 673 | Revision Reason | `revision_reason` | `text` | N | N | - | N | - | N | N | N | Y | Reason for change entered when revising. Required when revision_number ≥ 2 | `Requirement change` |
-| 674 | Is Current Revision | `is_current_version` | `boolean` | N | N | - | Y | `TRUE` | N | Y | N | Y | Current revision of the same logical key. Distinct from whether it is the latest approved version | `TRUE` |
-| 675 | Approval Status | `status` | `varchar(20)` | N | N | - | Y | `'DRAFT'` | N | N | N | Y | DRAFT (being drafted) / REVIEW (under review) / APPROVAL (under approval) / APPROVED (approved) / REJECTED (rejected) / CANCELLED (cancelled). REJECTED and CANCELLED are terminal states of this revision; any later change is handled as a new revision | `DRAFT` |
-| 676 | Approval Workflow ID | `workflow_instance_id` | `uuid` | N | Y | `workflow_instance.workflow_instance_id` | N | - | N | Y | N | Y | Business approval workflow of this revision. Reviewers, approvers and signatures are looked up from the linked workflow / processing history | `00000000-0000-0000-0000-000000000001` |
-| 677 | Item Approval Number | `item_number` | `varchar(50)` | N | N | - | N | - | N | N | N | Y | Assigned at first approval. NULL for drafts; the same number is kept across revisions | `DQ-001` |
-| 678 | Lifecycle Status | `lifecycle_status` | `varchar(20)` | N | N | - | Y | `'ACTIVE'` | N | N | N | Y | ACTIVE / DISPOSED. Separate from the approval status | `ACTIVE` |
-| 679 | Disposed At | `disposed_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Time the disposal approval was completed | `2026-09-01T00:00:00Z` |
-| 680 | Disposal Reason | `disposal_reason` | `text` | N | N | - | N | - | N | N | N | Y | Disposal Reason | - |
-| 681 | Disposal Approval Workflow ID | `disposal_workflow_id` | `uuid` | N | Y | `workflow_instance.workflow_instance_id` | N | - | N | Y | N | Y | References workflow_instance.workflow_instance_id | `00000000-0000-0000-0000-000000000001` |
+| 652 | DQ Item ID | `dq_item_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | DQ detail item identifier (PK) | `00000000-0000-0000-0000-000000000001` |
+| 653 | Cross-revision Logical ID | `dq_item_key` | `uuid` | N | N | - | Y | `gen_random_uuid()` | N | Y | N | Y | Identifier retained across revisions. Distinct from the revision row PK | `00000000-0000-0000-0000-000000000001` |
+| 654 | DQ ID | `dq_id` | `uuid` | N | Y | `dq_assessment.dq_id` | Y | - | N | Y | N | Y | Parent DQ document identifier | `00000000-0000-0000-0000-000000000001` |
+| 655 | URS Item ID | `requirement_id` | `uuid` | N | Y | `requirement.requirement_id` | Y | - | N | Y | N | Y | Identifier of the URS being mapped (FK) | `00000000-0000-0000-0000-000000000001` |
+| 656 | URS Number | `urs_no` | `varchar(50)` | N | N | - | Y | - | N | N | N | Y | Snapshot of the number of the approved revision referenced by requirement_id. Not entered directly | `URS-001` |
+| 657 | URS Requirement | `urs_description` | `text` | N | N | - | Y | - | N | N | N | Y | Snapshot of the requirement content of the approved revision referenced by requirement_id. Not entered directly | `User login and electronic signature function` |
+| 658 | Judgment | `result_status` | `varchar(10)` | N | N | - | N | - | N | N | N | Y | PASS / FAIL / NA. NA = not applicable; NULL if not yet judged | `PASS` |
+| 659 | Remarks | `remarks` | `text` | N | N | - | N | - | N | N | N | Y | Review-related notes and remarks | `Confirmed that the design is reflected in FDS and DDS` |
+| 660 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record creation time (UTC) | `2026-08-26T00:00:00Z` |
+| 661 | Author ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Item author identifier | `00000000-0000-0000-0000-000000000001` |
+| 662 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record last update time (UTC) | `2026-08-26T00:00:00Z` |
+| 663 | Updated By ID | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Item updater identifier | `00000000-0000-0000-0000-000000000001` |
+| 664 | Deleted At | `deleted_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Deletion time of an unapproved draft. Items with approval history go through disposal approval instead of deletion | `2026-09-01T00:00:00Z` |
+| 665 | FDS Approved Revision ID | `fds_revision_id` | `uuid` | N | Y | `fds_spec.fds_id` | N | - | N | Y | N | Y | References fds_spec.fds_id | `00000000-0000-0000-0000-000000000001` |
+| 666 | FDS Review Comment | `fds_comment` | `text` | N | N | - | N | - | N | N | N | Y | FDS Review Comment | - |
+| 667 | DDS Approved Revision ID | `dds_revision_id` | `uuid` | N | Y | `dds_spec.dds_id` | N | - | N | Y | N | Y | References dds_spec.dds_id | `00000000-0000-0000-0000-000000000001` |
+| 668 | DDS Review Comment | `dds_comment` | `text` | N | N | - | N | - | N | N | N | Y | DDS Review Comment | - |
+| 669 | Fail Reason | `fail_reason` | `text` | N | N | - | N | - | N | N | N | Y | Fail Reason | - |
+| 670 | Judgment Performer ID | `executed_by` | `uuid` | N | Y | `app_user.user_id` | N | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 671 | Judgment Time | `executed_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Judgment Time | `2026-09-01T00:00:00Z` |
+| 672 | Display Version | `version` | `varchar(20)` | N | N | - | Y | `'ver1'` | N | N | N | Y | Version shown on screen for this revision | `ver1` |
+| 673 | Revision Number | `revision_number` | `integer` | N | N | - | Y | `1` | N | N | N | Y | Increments from 1 per logical key | `1` |
+| 674 | Revision Reason | `revision_reason` | `text` | N | N | - | N | - | N | N | N | Y | Reason for change entered when revising. Required when revision_number ≥ 2 | `Requirement change` |
+| 675 | Is Current Revision | `is_current_version` | `boolean` | N | N | - | Y | `TRUE` | N | Y | N | Y | Current revision of the same logical key. Distinct from whether it is the latest approved version | `TRUE` |
+| 676 | Approval Status | `status` | `varchar(20)` | N | N | - | Y | `'DRAFT'` | N | N | N | Y | DRAFT (being drafted) / REVIEW (under review) / APPROVAL (under approval) / APPROVED (approved) / REJECTED (rejected) / CANCELLED (cancelled). REJECTED and CANCELLED are terminal states of this revision; any later change is handled as a new revision | `DRAFT` |
+| 677 | Approval Workflow ID | `workflow_instance_id` | `uuid` | N | Y | `workflow_instance.workflow_instance_id` | N | - | N | Y | N | Y | Business approval workflow of this revision. Reviewers, approvers and signatures are looked up from the linked workflow / processing history | `00000000-0000-0000-0000-000000000001` |
+| 678 | Item Approval Number | `item_number` | `varchar(50)` | N | N | - | N | - | N | N | N | Y | Assigned at first approval. NULL for drafts; the same number is kept across revisions | `DQ-001` |
+| 679 | Lifecycle Status | `lifecycle_status` | `varchar(20)` | N | N | - | Y | `'ACTIVE'` | N | N | N | Y | ACTIVE / DISPOSED. Separate from the approval status | `ACTIVE` |
+| 680 | Disposed At | `disposed_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Time the disposal approval was completed | `2026-09-01T00:00:00Z` |
+| 681 | Disposal Reason | `disposal_reason` | `text` | N | N | - | N | - | N | N | N | Y | Disposal Reason | - |
+| 682 | Disposal Approval Workflow ID | `disposal_workflow_id` | `uuid` | N | Y | `workflow_instance.workflow_instance_id` | N | - | N | Y | N | Y | References workflow_instance.workflow_instance_id | `00000000-0000-0000-0000-000000000001` |
 
 #### Constraints
 
@@ -2762,14 +2764,14 @@ All revisions of the same dq_item_key belong to the same project. The item numbe
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 682 | FRA ID | `fra_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | FRA assessment document identifier (PK) | `00000000-0000-0000-0000-000000000001` |
-| 683 | Project ID | `project_id` | `uuid` | N | Y | `validation_project.project_id` | Y | - | N | Y | N | Y | Associated Validation project ID | `00000000-0000-0000-0000-000000000001` |
-| 684 | Document Title | `title` | `varchar(255)` | N | N | - | Y | - | N | N | N | Y | Title of the FMEA-based functional risk assessment document | `FMEA-based Functional Risk Assessment` |
-| 685 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record creation time (UTC) | `2026-08-26T00:00:00Z` |
-| 686 | Author ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | FRA author identifier | `00000000-0000-0000-0000-000000000001` |
-| 687 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record last update time (UTC) | `2026-08-26T00:00:00Z` |
-| 688 | Updated By ID | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | FRA updater identifier | `00000000-0000-0000-0000-000000000001` |
-| 689 | Deleted At | `deleted_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Soft-deletion time | `2026-09-01T00:00:00Z` |
+| 683 | FRA ID | `fra_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | FRA assessment document identifier (PK) | `00000000-0000-0000-0000-000000000001` |
+| 684 | Project ID | `project_id` | `uuid` | N | Y | `validation_project.project_id` | Y | - | N | Y | N | Y | Associated Validation project ID | `00000000-0000-0000-0000-000000000001` |
+| 685 | Document Title | `title` | `varchar(255)` | N | N | - | Y | - | N | N | N | Y | Title of the FMEA-based functional risk assessment document | `FMEA-based Functional Risk Assessment` |
+| 686 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record creation time (UTC) | `2026-08-26T00:00:00Z` |
+| 687 | Author ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | FRA author identifier | `00000000-0000-0000-0000-000000000001` |
+| 688 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record last update time (UTC) | `2026-08-26T00:00:00Z` |
+| 689 | Updated By ID | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | FRA updater identifier | `00000000-0000-0000-0000-000000000001` |
+| 690 | Deleted At | `deleted_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Soft-deletion time | `2026-09-01T00:00:00Z` |
 
 #### Constraints
 
@@ -2803,43 +2805,43 @@ Per-item business approval/revision is managed in the child table, and the numbe
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 690 | Risk Item ID | `fra_item_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | FRA risk detail item identifier (PK) | `00000000-0000-0000-0000-000000000001` |
-| 691 | Cross-revision Logical ID | `fra_item_key` | `uuid` | N | N | - | Y | `gen_random_uuid()` | N | Y | N | Y | Identifier retained across revisions. Distinct from the revision row PK | `00000000-0000-0000-0000-000000000001` |
-| 692 | FRA ID | `fra_id` | `uuid` | N | Y | `fra_assessment.fra_id` | Y | - | N | Y | N | Y | Parent FRA document identifier | `00000000-0000-0000-0000-000000000001` |
-| 693 | URS Item ID | `requirement_id` | `uuid` | N | Y | `requirement.requirement_id` | N | - | N | Y | N | Y | Approved URS revision of the same project. NULL allowed for drafts; required before approval request | `00000000-0000-0000-0000-000000000001` |
-| 694 | URS Reference Number | `urs_no` | `varchar(50)` | N | N | - | N | - | N | N | N | Y | Display snapshot of the approval number of the linked requirement revision. Matches requirement_id and is not entered independently | `URS-001` |
-| 695 | Function Name | `feature_name` | `varchar(200)` | N | N | - | Y | - | N | N | N | Y | Name of the function subject to risk assessment | `Electronic signature` |
-| 696 | Risk Scenario | `risk_scenario` | `text` | N | N | - | Y | - | N | N | N | Y | Description of the FMEA risk occurrence scenario | `Password not verified during electronic signature` |
-| 697 | Potential Cause | `potential_cause` | `text` | N | N | - | N | - | N | N | N | Y | Potential cause that makes the risk scenario occur. Optional; the screen accepts up to 4000 characters | `Account permission misconfiguration` |
-| 698 | Effects | `effects` | `text` | N | N | - | N | - | N | N | N | Y | Effect when the risk occurs. Optional; the screen accepts up to 4000 characters | `GMP records could be changed without authorization` |
-| 699 | Current Process Control | `current_process_control` | `text` | N | N | - | N | - | N | N | N | Y | Control currently in place to prevent or detect the risk. Optional; the screen accepts up to 4000 characters | `Login authentication` |
-| 700 | Approval Status | `status` | `varchar(20)` | N | N | - | Y | `'DRAFT'` | N | N | N | Y | DRAFT (being drafted) / REVIEW (under review) / APPROVAL (under approval) / APPROVED (approved) / REJECTED (rejected) / CANCELLED (cancelled). REJECTED and CANCELLED are terminal states of this revision; any later change is handled as a new revision | `DRAFT` |
-| 701 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record creation time (UTC) | `2026-08-26T00:00:00Z` |
-| 702 | Author ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Item author identifier | `00000000-0000-0000-0000-000000000001` |
-| 703 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record last update time (UTC) | `2026-08-26T00:00:00Z` |
-| 704 | Updated By ID | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Item updater identifier | `00000000-0000-0000-0000-000000000001` |
-| 705 | Deleted At | `deleted_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Deletion time of an unapproved draft. Items with approval history go through disposal approval instead of deletion | `2026-09-01T00:00:00Z` |
-| 706 | Severity SEV | `severity` | `smallint` | N | N | - | N | - | N | N | N | Y | Entered on the screen, 1~5. NULL if not entered; required when the FRA item is submitted | `5` |
-| 707 | Occurrence OCC | `occurrence` | `smallint` | N | N | - | N | - | N | N | N | Y | Entered on the screen, 1~5. NULL if not entered; required when the FRA item is submitted | `2` |
-| 708 | Detectability DET | `detectability` | `varchar(1)` | N | N | - | N | - | N | N | N | Y | H / M / L. NULL if not entered; required when the FRA item is submitted | `M` |
-| 709 | Judgment Rule Version | `rule_version` | `varchar(50)` | N | N | - | Y | `'UI-FRA-1'` | N | N | N | Y | Judgment Rule Version | `UI-FRA-1` |
-| 710 | Calculation Result at Approval | `risk_result_snapshot` | `jsonb` | N | N | - | N | - | N | N | N | Y | Automatic RP, RC, RPG, NT and Action Plan results at the time of approval. Not entered directly | `{"RP":10,"RC":1,"RPG":"H","NT":"N","actionPlan":"Perform Test"}` |
-| 711 | SOP Basis Clause ID | `sop_clause_id` | `uuid` | N | Y | `regulatory_clause.regulatory_clause_id` | N | - | N | Y | N | Y | Stores the SOP link from the RTM screen on the source risk item | `00000000-0000-0000-0000-000000000001` |
-| 712 | Manual SOP Reference | `sop_reference_note` | `text` | N | N | - | N | - | N | N | N | Y | Original content of an SOP reference that is not yet in the clause master | - |
-| 713 | Display Version | `version` | `varchar(20)` | N | N | - | Y | `'ver1'` | N | N | N | Y | Version shown on screen for this revision | `ver1` |
-| 714 | Revision Number | `revision_number` | `integer` | N | N | - | Y | `1` | N | N | N | Y | Increments from 1 per logical key | `1` |
-| 715 | Revision Reason | `revision_reason` | `text` | N | N | - | N | - | N | N | N | Y | Reason for change entered when revising. Required when revision_number ≥ 2 | `Requirement change` |
-| 716 | Is Current Revision | `is_current_version` | `boolean` | N | N | - | Y | `TRUE` | N | Y | N | Y | Current revision of the same logical key. Distinct from whether it is the latest approved version | `TRUE` |
-| 717 | Approval Workflow ID | `workflow_instance_id` | `uuid` | N | Y | `workflow_instance.workflow_instance_id` | N | - | N | Y | N | Y | Business approval workflow of this revision. Reviewers, approvers and signatures are looked up from the linked workflow / processing history | `00000000-0000-0000-0000-000000000001` |
-| 718 | Item Approval Number | `item_number` | `varchar(50)` | N | N | - | N | - | N | N | N | Y | Assigned at first approval. NULL for drafts; the same number is kept across revisions | `FRA-001` |
-| 719 | Lifecycle Status | `lifecycle_status` | `varchar(20)` | N | N | - | Y | `'ACTIVE'` | N | N | N | Y | ACTIVE / DISPOSED. Separate from the approval status | `ACTIVE` |
-| 720 | Disposed At | `disposed_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Time the disposal approval was completed | `2026-09-01T00:00:00Z` |
-| 721 | Disposal Reason | `disposal_reason` | `text` | N | N | - | N | - | N | N | N | Y | Disposal Reason | - |
-| 722 | Disposal Approval Workflow ID | `disposal_workflow_id` | `uuid` | N | Y | `workflow_instance.workflow_instance_id` | N | - | N | Y | N | Y | References workflow_instance.workflow_instance_id | `00000000-0000-0000-0000-000000000001` |
-| 723 | Registration Source | `source_type` | `varchar(30)` | N | N | - | Y | `'MANUAL'` | N | N | N | Y | MANUAL / LIBRARY / SYSTEM_PACKAGE / AI_DRAFT | `MANUAL` |
-| 724 | Source Library ID | `source_library_id` | `uuid` | N | Y | `library_item.library_id` | N | - | N | Y | N | Y | References library_item.library_id. Stores the source library item when registered from the library or a system package | `00000000-0000-0000-0000-000000000001` |
-| 725 | Other Source Identifier | `source_reference` | `varchar(200)` | N | N | - | N | - | N | N | N | Y | Identifier of the system package or AI draft. For a system package, stores the system's sub category code. Not a DB FK because the source is external/polymorphic | `C7-2-1` |
-| 726 | Applied Risk Judgment Rule (Original Content) | `rule_snapshot` | `jsonb` | N | N | - | Y | - | N | N | N | Y | {version,input_ranges,formulas,thresholds,matrix,action_mapping}. The complete set of SEV/OCC/DET allowed values, RP and RC formulas, RPG and NT judgment tables, and Action Plan mapping | - |
+| 691 | Risk Item ID | `fra_item_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | FRA risk detail item identifier (PK) | `00000000-0000-0000-0000-000000000001` |
+| 692 | Cross-revision Logical ID | `fra_item_key` | `uuid` | N | N | - | Y | `gen_random_uuid()` | N | Y | N | Y | Identifier retained across revisions. Distinct from the revision row PK | `00000000-0000-0000-0000-000000000001` |
+| 693 | FRA ID | `fra_id` | `uuid` | N | Y | `fra_assessment.fra_id` | Y | - | N | Y | N | Y | Parent FRA document identifier | `00000000-0000-0000-0000-000000000001` |
+| 694 | URS Item ID | `requirement_id` | `uuid` | N | Y | `requirement.requirement_id` | N | - | N | Y | N | Y | Approved URS revision of the same project. NULL allowed for drafts; required before approval request | `00000000-0000-0000-0000-000000000001` |
+| 695 | URS Reference Number | `urs_no` | `varchar(50)` | N | N | - | N | - | N | N | N | Y | Display snapshot of the approval number of the linked requirement revision. Matches requirement_id and is not entered independently | `URS-001` |
+| 696 | Function Name | `feature_name` | `varchar(200)` | N | N | - | Y | - | N | N | N | Y | Name of the function subject to risk assessment | `Electronic signature` |
+| 697 | Risk Scenario | `risk_scenario` | `text` | N | N | - | Y | - | N | N | N | Y | Description of the FMEA risk occurrence scenario | `Password not verified during electronic signature` |
+| 698 | Potential Cause | `potential_cause` | `text` | N | N | - | N | - | N | N | N | Y | Potential cause that makes the risk scenario occur. Optional; the screen accepts up to 4000 characters | `Account permission misconfiguration` |
+| 699 | Effects | `effects` | `text` | N | N | - | N | - | N | N | N | Y | Effect when the risk occurs. Optional; the screen accepts up to 4000 characters | `GMP records could be changed without authorization` |
+| 700 | Current Process Control | `current_process_control` | `text` | N | N | - | N | - | N | N | N | Y | Control currently in place to prevent or detect the risk. Optional; the screen accepts up to 4000 characters | `Login authentication` |
+| 701 | Approval Status | `status` | `varchar(20)` | N | N | - | Y | `'DRAFT'` | N | N | N | Y | DRAFT (being drafted) / REVIEW (under review) / APPROVAL (under approval) / APPROVED (approved) / REJECTED (rejected) / CANCELLED (cancelled). REJECTED and CANCELLED are terminal states of this revision; any later change is handled as a new revision | `DRAFT` |
+| 702 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record creation time (UTC) | `2026-08-26T00:00:00Z` |
+| 703 | Author ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Item author identifier | `00000000-0000-0000-0000-000000000001` |
+| 704 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record last update time (UTC) | `2026-08-26T00:00:00Z` |
+| 705 | Updated By ID | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Item updater identifier | `00000000-0000-0000-0000-000000000001` |
+| 706 | Deleted At | `deleted_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Deletion time of an unapproved draft. Items with approval history go through disposal approval instead of deletion | `2026-09-01T00:00:00Z` |
+| 707 | Severity SEV | `severity` | `smallint` | N | N | - | N | - | N | N | N | Y | Entered on the screen, 1~5. NULL if not entered; required when the FRA item is submitted | `5` |
+| 708 | Occurrence OCC | `occurrence` | `smallint` | N | N | - | N | - | N | N | N | Y | Entered on the screen, 1~5. NULL if not entered; required when the FRA item is submitted | `2` |
+| 709 | Detectability DET | `detectability` | `varchar(1)` | N | N | - | N | - | N | N | N | Y | H / M / L. NULL if not entered; required when the FRA item is submitted | `M` |
+| 710 | Judgment Rule Version | `rule_version` | `varchar(50)` | N | N | - | Y | `'UI-FRA-1'` | N | N | N | Y | Judgment Rule Version | `UI-FRA-1` |
+| 711 | Calculation Result at Approval | `risk_result_snapshot` | `jsonb` | N | N | - | N | - | N | N | N | Y | Automatic RP, RC, RPG, NT and Action Plan results at the time of approval. Not entered directly | `{"RP":10,"RC":1,"RPG":"H","NT":"N","actionPlan":"Perform Test"}` |
+| 712 | SOP Basis Clause ID | `sop_clause_id` | `uuid` | N | Y | `regulatory_clause.regulatory_clause_id` | N | - | N | Y | N | Y | Stores the SOP link from the RTM screen on the source risk item | `00000000-0000-0000-0000-000000000001` |
+| 713 | Manual SOP Reference | `sop_reference_note` | `text` | N | N | - | N | - | N | N | N | Y | Original content of an SOP reference that is not yet in the clause master | - |
+| 714 | Display Version | `version` | `varchar(20)` | N | N | - | Y | `'ver1'` | N | N | N | Y | Version shown on screen for this revision | `ver1` |
+| 715 | Revision Number | `revision_number` | `integer` | N | N | - | Y | `1` | N | N | N | Y | Increments from 1 per logical key | `1` |
+| 716 | Revision Reason | `revision_reason` | `text` | N | N | - | N | - | N | N | N | Y | Reason for change entered when revising. Required when revision_number ≥ 2 | `Requirement change` |
+| 717 | Is Current Revision | `is_current_version` | `boolean` | N | N | - | Y | `TRUE` | N | Y | N | Y | Current revision of the same logical key. Distinct from whether it is the latest approved version | `TRUE` |
+| 718 | Approval Workflow ID | `workflow_instance_id` | `uuid` | N | Y | `workflow_instance.workflow_instance_id` | N | - | N | Y | N | Y | Business approval workflow of this revision. Reviewers, approvers and signatures are looked up from the linked workflow / processing history | `00000000-0000-0000-0000-000000000001` |
+| 719 | Item Approval Number | `item_number` | `varchar(50)` | N | N | - | N | - | N | N | N | Y | Assigned at first approval. NULL for drafts; the same number is kept across revisions | `FRA-001` |
+| 720 | Lifecycle Status | `lifecycle_status` | `varchar(20)` | N | N | - | Y | `'ACTIVE'` | N | N | N | Y | ACTIVE / DISPOSED. Separate from the approval status | `ACTIVE` |
+| 721 | Disposed At | `disposed_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Time the disposal approval was completed | `2026-09-01T00:00:00Z` |
+| 722 | Disposal Reason | `disposal_reason` | `text` | N | N | - | N | - | N | N | N | Y | Disposal Reason | - |
+| 723 | Disposal Approval Workflow ID | `disposal_workflow_id` | `uuid` | N | Y | `workflow_instance.workflow_instance_id` | N | - | N | Y | N | Y | References workflow_instance.workflow_instance_id | `00000000-0000-0000-0000-000000000001` |
+| 724 | Registration Source | `source_type` | `varchar(30)` | N | N | - | Y | `'MANUAL'` | N | N | N | Y | MANUAL / LIBRARY / SYSTEM_PACKAGE / AI_DRAFT | `MANUAL` |
+| 725 | Source Library ID | `source_library_id` | `uuid` | N | Y | `library_item.library_id` | N | - | N | Y | N | Y | References library_item.library_id. Stores the source library item when registered from the library or a system package | `00000000-0000-0000-0000-000000000001` |
+| 726 | Other Source Identifier | `source_reference` | `varchar(200)` | N | N | - | N | - | N | N | N | Y | Identifier of the system package or AI draft. For a system package, stores the system's sub category code. Not a DB FK because the source is external/polymorphic | `C7-2-1` |
+| 727 | Applied Risk Judgment Rule (Original Content) | `rule_snapshot` | `jsonb` | N | N | - | Y | - | N | N | N | Y | {version,input_ranges,formulas,thresholds,matrix,action_mapping}. The complete set of SEV/OCC/DET allowed values, RP and RC formulas, RPG and NT judgment tables, and Action Plan mapping | - |
 
 #### Constraints
 
@@ -2900,22 +2902,22 @@ All revisions of the same fra_item_key belong to the same project. The item numb
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 727 | IQ ID | `iq_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | IQ assessment document identifier (PK) | `00000000-0000-0000-0000-000000000001` |
-| 728 | Project ID | `project_id` | `uuid` | N | Y | `validation_project.project_id` | Y | - | N | Y | N | Y | Associated Validation project ID | `00000000-0000-0000-0000-000000000001` |
-| 729 | IQ Number | `iq_no` | `varchar(50)` | N | N | - | Y | - | N | N | N | Y | IQ document number. Revision rows of the same document keep the same number. | `IQ-VP-SYS-010-20260529` |
-| 730 | Document Title | `title` | `varchar(255)` | N | N | - | Y | - | N | N | N | Y | Installation qualification assessment document title | `Installation Qualification` |
-| 731 | Document Display Version | `version` | `varchar(20)` | N | N | - | Y | - | N | N | N | Y | Display version of the IQ assessment document. Follows the result document (RECORD) version at the time the assessment revision is created, and does not change when only the body is revised (e.g. v1.0, v1.1) | `v1.0` |
-| 732 | Revision Number | `revision_number` | `integer` | N | N | - | Y | - | N | N | N | Y | Revision number of the IQ assessment document (e.g. 1, 2, 3...) | `1` |
-| 733 | Revision Reason | `revision_reason` | `text` | N | N | - | N | - | N | N | N | Y | Reason for the initial creation or revision of the IQ assessment document | `Initial creation` |
-| 734 | Is Current Version | `is_current_version` | `boolean` | N | N | - | Y | `TRUE` | N | Y | N | Y | Whether this is the currently active, latest version of the IQ assessment document (TRUE/FALSE) | `TRUE` |
-| 735 | Protocol Status | `protocol_status` | `varchar(20)` | N | N | - | Y | `'DRAFT'` | N | Y | N | Y | IQ protocol approval summary. DRAFT (being drafted), REVIEW (under review), APPROVAL (under approval), APPROVED (approved), REJECTED (rejected). A display value derived from the statuses of the child rows in the composition using the aggregation rule in the business rules; it is not bulk-written to the child rows. Since the header is not subject to the approval workflow, it has no CANCELLED value. | `DRAFT` |
-| 736 | Record Status | `record_status` | `varchar(20)` | N | N | - | Y | `'DRAFT'` | N | Y | N | Y | IQ execution result approval summary. DRAFT (being drafted), REVIEW (under review), APPROVAL (under approval), APPROVED (approved), REJECTED (rejected). A display value derived from the statuses of the child rows in the composition using the aggregation rule in the business rules; it is not bulk-written to the child rows. Since the header is not subject to the approval workflow, it has no CANCELLED value. | `DRAFT` |
-| 737 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record creation time (UTC) | `2026-08-26T00:00:00Z` |
-| 738 | Author ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | IQ author identifier | `00000000-0000-0000-0000-000000000001` |
-| 739 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record last update time (UTC) | `2026-08-26T00:00:00Z` |
-| 740 | Updated By ID | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | IQ updater identifier | `00000000-0000-0000-0000-000000000001` |
-| 741 | Deleted At | `deleted_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Soft-deletion time. An assessment revision cannot be deleted if its composition (item_revision_refs) contains a test revision with submission history, or if it is referenced by a submitted document or electronic signature (rule_iq_assessment_3) | `2026-09-01T00:00:00Z` |
-| 742 | Test Composition per Assessment Revision | `item_revision_refs` | `jsonb` | N | N | - | Y | `'[]'::jsonb` | N | N | N | Y | [{table_name:"iq_item",record_id,version,sort_order}] array. Identifies the full test composition and order of this assessment revision; PKs of unchanged tests from the previous assessment revision may be reused. | - |
+| 728 | IQ ID | `iq_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | IQ assessment document identifier (PK) | `00000000-0000-0000-0000-000000000001` |
+| 729 | Project ID | `project_id` | `uuid` | N | Y | `validation_project.project_id` | Y | - | N | Y | N | Y | Associated Validation project ID | `00000000-0000-0000-0000-000000000001` |
+| 730 | IQ Number | `iq_no` | `varchar(50)` | N | N | - | Y | - | N | N | N | Y | IQ document number. Revision rows of the same document keep the same number. | `IQ-VP-SYS-010-20260529` |
+| 731 | Document Title | `title` | `varchar(255)` | N | N | - | Y | - | N | N | N | Y | Installation qualification assessment document title | `Installation Qualification` |
+| 732 | Document Display Version | `version` | `varchar(20)` | N | N | - | Y | - | N | N | N | Y | Display version of the IQ assessment document. Follows the result document (RECORD) version at the time the assessment revision is created, and does not change when only the body is revised (e.g. v1.0, v1.1) | `v1.0` |
+| 733 | Revision Number | `revision_number` | `integer` | N | N | - | Y | - | N | N | N | Y | Revision number of the IQ assessment document (e.g. 1, 2, 3...) | `1` |
+| 734 | Revision Reason | `revision_reason` | `text` | N | N | - | N | - | N | N | N | Y | Reason for the initial creation or revision of the IQ assessment document | `Initial creation` |
+| 735 | Is Current Version | `is_current_version` | `boolean` | N | N | - | Y | `TRUE` | N | Y | N | Y | Whether this is the currently active, latest version of the IQ assessment document (TRUE/FALSE) | `TRUE` |
+| 736 | Protocol Status | `protocol_status` | `varchar(20)` | N | N | - | Y | `'DRAFT'` | N | Y | N | Y | IQ protocol approval summary. DRAFT (being drafted), REVIEW (under review), APPROVAL (under approval), APPROVED (approved), REJECTED (rejected). A display value derived from the statuses of the child rows in the composition using the aggregation rule in the business rules; it is not bulk-written to the child rows. Since the header is not subject to the approval workflow, it has no CANCELLED value. | `DRAFT` |
+| 737 | Record Status | `record_status` | `varchar(20)` | N | N | - | Y | `'DRAFT'` | N | Y | N | Y | IQ execution result approval summary. DRAFT (being drafted), REVIEW (under review), APPROVAL (under approval), APPROVED (approved), REJECTED (rejected). A display value derived from the statuses of the child rows in the composition using the aggregation rule in the business rules; it is not bulk-written to the child rows. Since the header is not subject to the approval workflow, it has no CANCELLED value. | `DRAFT` |
+| 738 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record creation time (UTC) | `2026-08-26T00:00:00Z` |
+| 739 | Author ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | IQ author identifier | `00000000-0000-0000-0000-000000000001` |
+| 740 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record last update time (UTC) | `2026-08-26T00:00:00Z` |
+| 741 | Updated By ID | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | IQ updater identifier | `00000000-0000-0000-0000-000000000001` |
+| 742 | Deleted At | `deleted_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Soft-deletion time. An assessment revision cannot be deleted if its composition (item_revision_refs) contains a test revision with submission history, or if it is referenced by a submitted document or electronic signature (rule_iq_assessment_3) | `2026-09-01T00:00:00Z` |
+| 743 | Test Composition per Assessment Revision | `item_revision_refs` | `jsonb` | N | N | - | Y | `'[]'::jsonb` | N | N | N | Y | [{table_name:"iq_item",record_id,version,sort_order}] array. Identifies the full test composition and order of this assessment revision; PKs of unchanged tests from the previous assessment revision may be reused. | - |
 
 #### Constraints
 
@@ -2960,37 +2962,37 @@ The entries of the composition are actual revisions of iq_item and must belong t
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 743 | IQ Item ID | `iq_item_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | PK of a specific protocol revision row of an IQ test item. item_key stays the same across revisions. | `00000000-0000-0000-0000-000000000001` |
-| 744 | IQ ID | `iq_id` | `uuid` | N | Y | `iq_assessment.iq_id` | Y | - | N | Y | N | Y | The parent assessment revision in which this logical test was first registered. Subsequent item revisions keep the same original parent. The actual composition of each assessment revision is looked up in item_revision_refs. | `00000000-0000-0000-0000-000000000001` |
-| 745 | Test Item Logical ID | `item_key` | `uuid` | N | N | - | Y | `gen_random_uuid()` | N | Y | N | Y | Identifier that groups multiple revisions of the same test item. Issued once for a new item and kept on revision. | `00000000-0000-0000-0000-000000000001` |
-| 746 | Test ID | `test_id` | `varchar(50)` | N | N | - | Y | - | N | N | N | Y | Test display ID on the screen, issued at registration in the format IQ-T-{sequence} (e.g. IQ-T-001). Keeps the same value across revisions of the same item; duplicates between different item_keys within a project are prohibited. | `IQ-T-001` |
-| 747 | Test Case | `test_case` | `varchar(255)` | N | N | - | Y | - | N | N | N | Y | Test item title on the screen. Not a separate classification value. | `Hardware installation` |
-| 748 | Test Description | `test_description` | `text` | N | N | - | Y | - | N | N | N | Y | Detailed procedure for performing the test verification | `Verify that the hardware specifications of the server to be installed meet the URS` |
-| 749 | Expected Result | `expected_result` | `text` | N | N | - | N | - | N | N | N | Y | Kept to preserve earlier records. The expected result is no longer entered, and new tests store NULL | `Hardware specifications must match the requirements stated in the URS` |
-| 750 | Protocol Status | `protocol_status` | `varchar(20)` | N | N | - | Y | `'DRAFT'` | N | N | N | Y | DRAFT (being drafted), REVIEW (under review), APPROVAL (under approval), APPROVED (approved), REJECTED (rejected), CANCELLED (cancelled). Independent approval status of this test revision; not overwritten by the parent document status. | `DRAFT` |
-| 751 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record creation time (UTC) | `2026-08-26T00:00:00Z` |
-| 752 | Author ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Item author identifier | `00000000-0000-0000-0000-000000000001` |
-| 753 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record last update time (UTC) | `2026-08-26T00:00:00Z` |
-| 754 | Updated By ID | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Item updater identifier | `00000000-0000-0000-0000-000000000001` |
-| 755 | Deleted At | `deleted_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Deletion time of an unapproved draft. Only DRAFT revisions with no submission history can be deleted; items with approval history (an APPROVED revision exists for the same item_key) are handled by disposal (is_disposed, rule_iq_item_7) instead of deletion | `2026-09-01T00:00:00Z` |
-| 756 | Protocol Version | `version` | `varchar(20)` | N | N | - | Y | `'ver1'` | N | N | N | Y | Protocol revision version displayed on the screen. | `ver1` |
-| 757 | Revision Number | `revision_number` | `integer` | N | N | - | Y | `1` | N | N | N | Y | Revision number within the item_key. 1 or greater. | `1` |
-| 758 | Revision Reason | `revision_reason` | `text` | N | N | - | N | - | N | N | N | Y | Reason for change entered when revising an approved protocol. If the test plan is revised automatically because of a revision in an earlier stage, the server records a system message. | - |
-| 759 | Is Current Revision | `is_current_version` | `boolean` | N | N | - | Y | `TRUE` | N | N | N | Y | Whether this is the current working revision of the same item_key. Independent of whether it is the approved version. | `TRUE` |
-| 760 | Acceptance Criteria | `acceptance_criteria` | `text` | N | N | - | Y | - | N | N | N | Y | Acceptance criteria on the screen. Distinct from expected_result (expected result). | `Matches the approved specification` |
-| 761 | Registration Source | `source_type` | `varchar(30)` | N | N | - | Y | `'MANUAL'` | N | N | N | Y | MANUAL (manual entry), LIBRARY (library), SYSTEM_PACKAGE (system package), AI_DRAFT (AI draft). Same codes as requirement / fra_item.source_type | `MANUAL` |
-| 762 | Source Library ID | `source_library_id` | `uuid` | N | Y | `library_item.library_id` | N | - | N | Y | N | Y | The source library item when registered from the library or a system package. The test content is copied at registration and managed independently thereafter. | `00000000-0000-0000-0000-000000000001` |
-| 763 | Source Package Code | `source_package_code` | `varchar(50)` | N | N | - | N | - | N | N | N | Y | Package code when registered from a system package. Stores the system's sub category code. | `C7-2-1` |
-| 764 | Source Package Version | `source_package_version` | `varchar(20)` | N | N | - | N | - | N | N | N | Y | Package version selected at registration. Left empty for now because system packages have no version. | - |
-| 765 | Source Template Code | `source_template_code` | `varchar(50)` | N | N | - | N | - | N | N | N | Y | Test template code selected within the package. | `IQ-PKG-001` |
-| 766 | Item Approval Number | `approval_number` | `varchar(50)` | N | N | - | N | - | N | N | N | Y | Issued when the test's final result is approved and displayed as the item number on the screen. The same logical item number is kept on revision. | `IQ-001` |
-| 767 | Protocol Approval Workflow | `protocol_workflow_id` | `uuid` | N | Y | `workflow_instance.workflow_instance_id` | N | - | N | Y | N | Y | Authoring/review/approval route and history for this protocol revision. | `00000000-0000-0000-0000-000000000001` |
-| 768 | Disposal Reason | `disposal_reason` | `text` | N | N | - | N | - | N | N | N | Y | Reason entered in the disposal approval on the screen. Required when disposal is completed. | - |
-| 769 | Disposal Approval Workflow ID | `disposal_workflow_id` | `uuid` | N | Y | `workflow_instance.workflow_instance_id` | N | - | N | Y | N | Y | Disposal approval workflow (approval_scope=DISPOSAL). Disposal is completed by the final approval of this approval workflow | `00000000-0000-0000-0000-000000000001` |
-| 770 | Disposal Approval Signature | `disposal_signature_id` | `uuid` | N | Y | `electronic_signature.signature_id` | N | - | N | Y | N | Y | Final approval electronic signature of the disposal approval workflow (disposal_workflow_id). | `00000000-0000-0000-0000-000000000001` |
-| 771 | Is Disposed | `is_disposed` | `boolean` | N | N | - | Y | `FALSE` | N | N | N | Y | Disposal status on the screen. Disposed items are excluded from new executions and aggregation; existing records are preserved. | `FALSE` |
-| 772 | Disposed By | `disposed_by` | `uuid` | N | Y | `app_user.user_id` | N | - | N | Y | N | Y | Final approver of the disposal approval workflow | `00000000-0000-0000-0000-000000000001` |
-| 773 | Disposed At | `disposed_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Final approval time of the disposal approval workflow. | `2026-09-01T00:00:00Z` |
+| 744 | IQ Item ID | `iq_item_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | PK of a specific protocol revision row of an IQ test item. item_key stays the same across revisions. | `00000000-0000-0000-0000-000000000001` |
+| 745 | IQ ID | `iq_id` | `uuid` | N | Y | `iq_assessment.iq_id` | Y | - | N | Y | N | Y | The parent assessment revision in which this logical test was first registered. Subsequent item revisions keep the same original parent. The actual composition of each assessment revision is looked up in item_revision_refs. | `00000000-0000-0000-0000-000000000001` |
+| 746 | Test Item Logical ID | `item_key` | `uuid` | N | N | - | Y | `gen_random_uuid()` | N | Y | N | Y | Identifier that groups multiple revisions of the same test item. Issued once for a new item and kept on revision. | `00000000-0000-0000-0000-000000000001` |
+| 747 | Test ID | `test_id` | `varchar(50)` | N | N | - | Y | - | N | N | N | Y | Test display ID on the screen, issued at registration in the format IQ-T-{sequence} (e.g. IQ-T-001). Keeps the same value across revisions of the same item; duplicates between different item_keys within a project are prohibited. | `IQ-T-001` |
+| 748 | Test Case | `test_case` | `varchar(255)` | N | N | - | Y | - | N | N | N | Y | Test item title on the screen. Not a separate classification value. | `Hardware installation` |
+| 749 | Test Description | `test_description` | `text` | N | N | - | Y | - | N | N | N | Y | Detailed procedure for performing the test verification | `Verify that the hardware specifications of the server to be installed meet the URS` |
+| 750 | Expected Result | `expected_result` | `text` | N | N | - | N | - | N | N | N | Y | Kept to preserve earlier records. The expected result is no longer entered, and new tests store NULL | `Hardware specifications must match the requirements stated in the URS` |
+| 751 | Protocol Status | `protocol_status` | `varchar(20)` | N | N | - | Y | `'DRAFT'` | N | N | N | Y | DRAFT (being drafted), REVIEW (under review), APPROVAL (under approval), APPROVED (approved), REJECTED (rejected), CANCELLED (cancelled). Independent approval status of this test revision; not overwritten by the parent document status. | `DRAFT` |
+| 752 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record creation time (UTC) | `2026-08-26T00:00:00Z` |
+| 753 | Author ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Item author identifier | `00000000-0000-0000-0000-000000000001` |
+| 754 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record last update time (UTC) | `2026-08-26T00:00:00Z` |
+| 755 | Updated By ID | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Item updater identifier | `00000000-0000-0000-0000-000000000001` |
+| 756 | Deleted At | `deleted_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Deletion time of an unapproved draft. Only DRAFT revisions with no submission history can be deleted; items with approval history (an APPROVED revision exists for the same item_key) are handled by disposal (is_disposed, rule_iq_item_7) instead of deletion | `2026-09-01T00:00:00Z` |
+| 757 | Protocol Version | `version` | `varchar(20)` | N | N | - | Y | `'ver1'` | N | N | N | Y | Protocol revision version displayed on the screen. | `ver1` |
+| 758 | Revision Number | `revision_number` | `integer` | N | N | - | Y | `1` | N | N | N | Y | Revision number within the item_key. 1 or greater. | `1` |
+| 759 | Revision Reason | `revision_reason` | `text` | N | N | - | N | - | N | N | N | Y | Reason for change entered when revising an approved protocol. If the test plan is revised automatically because of a revision in an earlier stage, the server records a system message. | - |
+| 760 | Is Current Revision | `is_current_version` | `boolean` | N | N | - | Y | `TRUE` | N | N | N | Y | Whether this is the current working revision of the same item_key. Independent of whether it is the approved version. | `TRUE` |
+| 761 | Acceptance Criteria | `acceptance_criteria` | `text` | N | N | - | Y | - | N | N | N | Y | Acceptance criteria on the screen. Distinct from expected_result (expected result). | `Matches the approved specification` |
+| 762 | Registration Source | `source_type` | `varchar(30)` | N | N | - | Y | `'MANUAL'` | N | N | N | Y | MANUAL (manual entry), LIBRARY (library), SYSTEM_PACKAGE (system package), AI_DRAFT (AI draft). Same codes as requirement / fra_item.source_type | `MANUAL` |
+| 763 | Source Library ID | `source_library_id` | `uuid` | N | Y | `library_item.library_id` | N | - | N | Y | N | Y | The source library item when registered from the library or a system package. The test content is copied at registration and managed independently thereafter. | `00000000-0000-0000-0000-000000000001` |
+| 764 | Source Package Code | `source_package_code` | `varchar(50)` | N | N | - | N | - | N | N | N | Y | Package code when registered from a system package. Stores the system's sub category code. | `C7-2-1` |
+| 765 | Source Package Version | `source_package_version` | `varchar(20)` | N | N | - | N | - | N | N | N | Y | Package version selected at registration. Left empty for now because system packages have no version. | - |
+| 766 | Source Template Code | `source_template_code` | `varchar(50)` | N | N | - | N | - | N | N | N | Y | Test template code selected within the package. | `IQ-PKG-001` |
+| 767 | Item Approval Number | `approval_number` | `varchar(50)` | N | N | - | N | - | N | N | N | Y | Issued when the test's final result is approved and displayed as the item number on the screen. The same logical item number is kept on revision. | `IQ-001` |
+| 768 | Protocol Approval Workflow | `protocol_workflow_id` | `uuid` | N | Y | `workflow_instance.workflow_instance_id` | N | - | N | Y | N | Y | Authoring/review/approval route and history for this protocol revision. | `00000000-0000-0000-0000-000000000001` |
+| 769 | Disposal Reason | `disposal_reason` | `text` | N | N | - | N | - | N | N | N | Y | Reason entered in the disposal approval on the screen. Required when disposal is completed. | - |
+| 770 | Disposal Approval Workflow ID | `disposal_workflow_id` | `uuid` | N | Y | `workflow_instance.workflow_instance_id` | N | - | N | Y | N | Y | Disposal approval workflow (approval_scope=DISPOSAL). Disposal is completed by the final approval of this approval workflow | `00000000-0000-0000-0000-000000000001` |
+| 771 | Disposal Approval Signature | `disposal_signature_id` | `uuid` | N | Y | `electronic_signature.signature_id` | N | - | N | Y | N | Y | Final approval electronic signature of the disposal approval workflow (disposal_workflow_id). | `00000000-0000-0000-0000-000000000001` |
+| 772 | Is Disposed | `is_disposed` | `boolean` | N | N | - | Y | `FALSE` | N | N | N | Y | Disposal status on the screen. Disposed items are excluded from new executions and aggregation; existing records are preserved. | `FALSE` |
+| 773 | Disposed By | `disposed_by` | `uuid` | N | Y | `app_user.user_id` | N | - | N | Y | N | Y | Final approver of the disposal approval workflow | `00000000-0000-0000-0000-000000000001` |
+| 774 | Disposed At | `disposed_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Final approval time of the disposal approval workflow. | `2026-09-01T00:00:00Z` |
 
 #### Constraints
 
@@ -3041,14 +3043,14 @@ All revisions of the same item_key belong to the same project. The item numbers 
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 774 | Step ID | `step_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of this row | `00000000-0000-0000-0000-000000000001` |
-| 775 | Test Revision ID | `iq_item_id` | `uuid` | N | Y | `iq_item.iq_item_id` | Y | - | N | Y | N | Y | References iq_item.iq_item_id | `00000000-0000-0000-0000-000000000001` |
-| 776 | Step Order | `step_order` | `integer` | N | N | - | Y | - | N | N | N | Y | Display order of the detailed step on the screen. 1 or greater. | `1` |
-| 777 | Step Content | `instruction` | `text` | N | N | - | Y | - | N | N | N | Y | Step body text that is added, edited and deleted on the screen. | - |
-| 778 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Created At | `2026-09-01T00:00:00Z` |
-| 779 | Created By | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
-| 780 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Updated At | `2026-09-01T00:00:00Z` |
-| 781 | Updated By | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 775 | Step ID | `step_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of this row | `00000000-0000-0000-0000-000000000001` |
+| 776 | Test Revision ID | `iq_item_id` | `uuid` | N | Y | `iq_item.iq_item_id` | Y | - | N | Y | N | Y | References iq_item.iq_item_id | `00000000-0000-0000-0000-000000000001` |
+| 777 | Step Order | `step_order` | `integer` | N | N | - | Y | - | N | N | N | Y | Display order of the detailed step on the screen. 1 or greater. | `1` |
+| 778 | Step Content | `instruction` | `text` | N | N | - | Y | - | N | N | N | Y | Step body text that is added, edited and deleted on the screen. | - |
+| 779 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Created At | `2026-09-01T00:00:00Z` |
+| 780 | Created By | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 781 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Updated At | `2026-09-01T00:00:00Z` |
+| 782 | Updated By | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
 
 #### Constraints
 
@@ -3084,31 +3086,31 @@ Step completion status and attached evidence are not design values of this table
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 782 | Execution ID | `execution_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of this row | `00000000-0000-0000-0000-000000000001` |
-| 783 | Executed Protocol Revision ID | `iq_item_id` | `uuid` | N | Y | `iq_item.iq_item_id` | Y | - | N | Y | N | Y | References iq_item.iq_item_id | `00000000-0000-0000-0000-000000000001` |
-| 784 | Execution Attempt | `attempt_no` | `integer` | N | N | - | Y | `1` | N | N | N | Y | 1 for the first execution, 2 or greater for re-execution. The re-execution count on the screen is attempt_no - 1. | `1` |
-| 785 | Result Correction Number | `record_revision` | `integer` | N | N | - | Y | `1` | N | N | N | Y | Sequence number in the correction history of results of the same attempt. Distinct from re-execution. | `1` |
-| 786 | Is Current Result Correction | `is_current_revision` | `boolean` | N | N | - | Y | `TRUE` | N | N | N | Y | Whether this is the currently valid result record for the same test revision and attempt. Result correction rows that are being drafted or cancelled are FALSE; the value is switched when the correction is finalized as RECORDED. | `TRUE` |
-| 787 | Actual Result | `actual_result` | `text` | N | N | - | N | - | N | N | N | Y | Actual result entered on the screen. Required when registering the judgment result. | - |
-| 788 | Execution Judgment | `qualification_result` | `varchar(20)` | N | N | - | N | - | N | N | N | Y | PASS, FAIL, NA (not applicable). Not executed is represented as NULL; distinct from the approval status. | `PASS` |
-| 789 | Execution Date | `performed_on` | `date` | N | N | - | N | - | N | N | N | Y | Date (Korean date) on which the result was electronically signed. Set by the server from executed_at and not entered by the user. The completion time of each step is kept in iq_step_execution.confirmed_at. | `2026-09-16` |
-| 790 | Executed By | `executed_by` | `uuid` | N | Y | `app_user.user_id` | N | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
-| 791 | Result Recorded At | `executed_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Time the judgment result was registered via electronic signature. | `2026-09-01T00:00:00Z` |
-| 792 | Execution Signature ID | `execution_signature_id` | `uuid` | N | Y | `electronic_signature.signature_id` | N | - | N | Y | N | Y | Electronic signature entered when registering the execution result. The password is not stored. | `00000000-0000-0000-0000-000000000001` |
-| 793 | Execution Progress Status | `execution_status` | `varchar(20)` | N | N | - | Y | `'IN_PROGRESS'` | N | N | N | Y | IN_PROGRESS (performing steps / entering results), RECORDED (judgment result registered), ABORTED (aborted without registering a result; for a result correction row, cancellation of the in-progress correction). Deviations and final approval are managed separately. | `IN_PROGRESS` |
-| 794 | Result Approval Status | `record_status` | `varchar(20)` | N | N | - | Y | `'DRAFT'` | N | N | N | Y | DRAFT (being drafted), REVIEW (under review), APPROVAL (under approval), APPROVED (approved), REJECTED (rejected), CANCELLED (cancelled). Managed independently of the protocol approval status. A correction after rejection/cancellation is handled as a new record_revision of the same attempt_no. | `DRAFT` |
-| 795 | Result Approval Workflow | `result_workflow_id` | `uuid` | N | Y | `workflow_instance.workflow_instance_id` | N | - | N | Y | N | Y | Final result review and approval route for this attempt and result correction. | `00000000-0000-0000-0000-000000000001` |
-| 796 | Result Approval Version | `approval_version` | `varchar(20)` | N | N | - | N | - | N | N | N | Y | Display version of the finally approved test result. Increased as ver1, ver2 and so on each time a result is finally approved. Distinct from the protocol version. | `ver1` |
-| 797 | Deviation Reason | `deviation_reason` | `text` | N | N | - | N | - | N | N | N | Y | Deviation reason as entered at the time the FAIL result was registered. | - |
-| 798 | Immediate Action | `immediate_action` | `text` | N | N | - | N | - | N | N | N | Y | Immediate action as entered at the time the FAIL result was registered. | - |
-| 799 | Result Correction Reason | `revision_reason` | `text` | N | N | - | N | - | N | N | N | Y | Reason for correcting the result when record_revision is incremented. | - |
-| 800 | Abort Reason | `abort_reason` | `text` | N | N | - | N | - | N | N | N | Y | Reason for aborting the execution without registering a result, or for cancelling an in-progress result correction (ABORTED). Required for ABORTED | - |
-| 801 | Abort Signature ID | `abort_signature_id` | `uuid` | N | Y | `electronic_signature.signature_id` | N | - | N | Y | N | Y | Electronic signature entered by the assignee after confirming the abort reason when aborting the execution or cancelling a result correction (signature_action=ABORT; the signature target is this execution_id). Distinct from the result registration signature (execution_signature_id); required for ABORTED | `00000000-0000-0000-0000-000000000001` |
-| 802 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Created At | `2026-09-01T00:00:00Z` |
-| 803 | Created By | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
-| 804 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Updated At | `2026-09-01T00:00:00Z` |
-| 805 | Updated By | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
-| 806 | Validation Baseline at Execution | `system_baseline_id` | `uuid` | N | Y | `project_system_baseline.baseline_id` | N | - | N | Y | N | Y | Fixes the project's current baseline at the start of execution. Required before result registration and signing; not overwritten by later changes to the project baseline. | - |
+| 783 | Execution ID | `execution_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of this row | `00000000-0000-0000-0000-000000000001` |
+| 784 | Executed Protocol Revision ID | `iq_item_id` | `uuid` | N | Y | `iq_item.iq_item_id` | Y | - | N | Y | N | Y | References iq_item.iq_item_id | `00000000-0000-0000-0000-000000000001` |
+| 785 | Execution Attempt | `attempt_no` | `integer` | N | N | - | Y | `1` | N | N | N | Y | 1 for the first execution, 2 or greater for re-execution. The re-execution count on the screen is attempt_no - 1. | `1` |
+| 786 | Result Correction Number | `record_revision` | `integer` | N | N | - | Y | `1` | N | N | N | Y | Sequence number in the correction history of results of the same attempt. Distinct from re-execution. | `1` |
+| 787 | Is Current Result Correction | `is_current_revision` | `boolean` | N | N | - | Y | `TRUE` | N | N | N | Y | Whether this is the currently valid result record for the same test revision and attempt. Result correction rows that are being drafted or cancelled are FALSE; the value is switched when the correction is finalized as RECORDED. | `TRUE` |
+| 788 | Actual Result | `actual_result` | `text` | N | N | - | N | - | N | N | N | Y | Actual result entered on the screen. Required when registering the judgment result. | - |
+| 789 | Execution Judgment | `qualification_result` | `varchar(20)` | N | N | - | N | - | N | N | N | Y | PASS, FAIL, NA (not applicable). Not executed is represented as NULL; distinct from the approval status. | `PASS` |
+| 790 | Execution Date | `performed_on` | `date` | N | N | - | N | - | N | N | N | Y | Date (Korean date) on which the result was electronically signed. Set by the server from executed_at and not entered by the user. The completion time of each step is kept in iq_step_execution.confirmed_at. | `2026-09-16` |
+| 791 | Executed By | `executed_by` | `uuid` | N | Y | `app_user.user_id` | N | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 792 | Result Recorded At | `executed_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Time the judgment result was registered via electronic signature. | `2026-09-01T00:00:00Z` |
+| 793 | Execution Signature ID | `execution_signature_id` | `uuid` | N | Y | `electronic_signature.signature_id` | N | - | N | Y | N | Y | Electronic signature entered when registering the execution result. The password is not stored. | `00000000-0000-0000-0000-000000000001` |
+| 794 | Execution Progress Status | `execution_status` | `varchar(20)` | N | N | - | Y | `'IN_PROGRESS'` | N | N | N | Y | IN_PROGRESS (performing steps / entering results), RECORDED (judgment result registered), ABORTED (aborted without registering a result; for a result correction row, cancellation of the in-progress correction). Deviations and final approval are managed separately. | `IN_PROGRESS` |
+| 795 | Result Approval Status | `record_status` | `varchar(20)` | N | N | - | Y | `'DRAFT'` | N | N | N | Y | DRAFT (being drafted), REVIEW (under review), APPROVAL (under approval), APPROVED (approved), REJECTED (rejected), CANCELLED (cancelled). Managed independently of the protocol approval status. A correction after rejection/cancellation is handled as a new record_revision of the same attempt_no. | `DRAFT` |
+| 796 | Result Approval Workflow | `result_workflow_id` | `uuid` | N | Y | `workflow_instance.workflow_instance_id` | N | - | N | Y | N | Y | Final result review and approval route for this attempt and result correction. | `00000000-0000-0000-0000-000000000001` |
+| 797 | Result Approval Version | `approval_version` | `varchar(20)` | N | N | - | N | - | N | N | N | Y | Display version of the finally approved test result. Increased as ver1, ver2 and so on each time a result is finally approved. Distinct from the protocol version. | `ver1` |
+| 798 | Deviation Reason | `deviation_reason` | `text` | N | N | - | N | - | N | N | N | Y | Deviation reason as entered at the time the FAIL result was registered. | - |
+| 799 | Immediate Action | `immediate_action` | `text` | N | N | - | N | - | N | N | N | Y | Immediate action as entered at the time the FAIL result was registered. | - |
+| 800 | Result Correction Reason | `revision_reason` | `text` | N | N | - | N | - | N | N | N | Y | Reason for correcting the result when record_revision is incremented. | - |
+| 801 | Abort Reason | `abort_reason` | `text` | N | N | - | N | - | N | N | N | Y | Reason for aborting the execution without registering a result, or for cancelling an in-progress result correction (ABORTED). Required for ABORTED | - |
+| 802 | Abort Signature ID | `abort_signature_id` | `uuid` | N | Y | `electronic_signature.signature_id` | N | - | N | Y | N | Y | Electronic signature entered by the assignee after confirming the abort reason when aborting the execution or cancelling a result correction (signature_action=ABORT; the signature target is this execution_id). Distinct from the result registration signature (execution_signature_id); required for ABORTED | `00000000-0000-0000-0000-000000000001` |
+| 803 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Created At | `2026-09-01T00:00:00Z` |
+| 804 | Created By | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 805 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Updated At | `2026-09-01T00:00:00Z` |
+| 806 | Updated By | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 807 | Validation Baseline at Execution | `system_baseline_id` | `uuid` | N | Y | `project_system_baseline.baseline_id` | N | - | N | Y | N | Y | Fixes the project's current baseline at the start of execution. Required before result registration and signing; not overwritten by later changes to the project baseline. | - |
 
 #### Constraints
 
@@ -3160,16 +3162,16 @@ system_baseline_id must belong to the same project as the test. The validity of 
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 807 | Step Execution ID | `step_execution_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of this row | `00000000-0000-0000-0000-000000000001` |
-| 808 | Execution ID | `execution_id` | `uuid` | N | Y | `iq_execution.execution_id` | Y | - | N | Y | N | Y | References iq_execution.execution_id | `00000000-0000-0000-0000-000000000001` |
-| 809 | Step ID | `step_id` | `uuid` | N | Y | `iq_step.step_id` | Y | - | N | Y | N | Y | References iq_step.step_id | `00000000-0000-0000-0000-000000000001` |
-| 810 | Step Completed | `is_confirmed` | `boolean` | N | N | - | Y | `FALSE` | N | N | N | Y | Complete/cancel value of the detailed step on the screen. | `FALSE` |
-| 811 | Completed By | `confirmed_by` | `uuid` | N | Y | `app_user.user_id` | N | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
-| 812 | Completed At | `confirmed_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Time the step was marked as completed. | `2026-09-01T00:00:00Z` |
-| 813 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Created At | `2026-09-01T00:00:00Z` |
-| 814 | Created By | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
-| 815 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Updated At | `2026-09-01T00:00:00Z` |
-| 816 | Updated By | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 808 | Step Execution ID | `step_execution_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of this row | `00000000-0000-0000-0000-000000000001` |
+| 809 | Execution ID | `execution_id` | `uuid` | N | Y | `iq_execution.execution_id` | Y | - | N | Y | N | Y | References iq_execution.execution_id | `00000000-0000-0000-0000-000000000001` |
+| 810 | Step ID | `step_id` | `uuid` | N | Y | `iq_step.step_id` | Y | - | N | Y | N | Y | References iq_step.step_id | `00000000-0000-0000-0000-000000000001` |
+| 811 | Step Completed | `is_confirmed` | `boolean` | N | N | - | Y | `FALSE` | N | N | N | Y | Complete/cancel value of the detailed step on the screen. | `FALSE` |
+| 812 | Completed By | `confirmed_by` | `uuid` | N | Y | `app_user.user_id` | N | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 813 | Completed At | `confirmed_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Time the step was marked as completed. | `2026-09-01T00:00:00Z` |
+| 814 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Created At | `2026-09-01T00:00:00Z` |
+| 815 | Created By | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 816 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Updated At | `2026-09-01T00:00:00Z` |
+| 817 | Updated By | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
 
 #### Constraints
 
@@ -3207,22 +3209,22 @@ Step attachment files are linked via evidence_link with IQ_STEP_EXECUTION / step
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 817 | OQ ID | `oq_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | OQ assessment document identifier (PK) | `00000000-0000-0000-0000-000000000001` |
-| 818 | Project ID | `project_id` | `uuid` | N | Y | `validation_project.project_id` | Y | - | N | Y | N | Y | Associated Validation project ID | `00000000-0000-0000-0000-000000000001` |
-| 819 | OQ Number | `oq_no` | `varchar(50)` | N | N | - | Y | - | N | N | N | Y | OQ document number. Revision rows of the same document keep the same number. | `OQ-VP-SYS-010-20260529` |
-| 820 | Document Title | `title` | `varchar(255)` | N | N | - | Y | - | N | N | N | Y | Title of the operational qualification assessment document | `Operational Qualification` |
-| 821 | Document Display Version | `version` | `varchar(20)` | N | N | - | Y | - | N | N | N | Y | Display version of the OQ assessment document. Follows the result document (RECORD) version at the time the assessment revision is created, and does not change when only the body is revised (e.g. v1.0, v1.1) | `v1.0` |
-| 822 | Revision Number | `revision_number` | `integer` | N | N | - | Y | - | N | N | N | Y | Revision number of the OQ assessment document (e.g. 1, 2, 3...) | `1` |
-| 823 | Revision Reason | `revision_reason` | `text` | N | N | - | N | - | N | N | N | Y | Reason for the initial creation or revision of the OQ assessment document | `Initial creation` |
-| 824 | Is Current Version | `is_current_version` | `boolean` | N | N | - | Y | `TRUE` | N | Y | N | Y | Whether this is the currently active, latest version of the OQ assessment document (TRUE/FALSE) | `TRUE` |
-| 825 | Protocol Status | `protocol_status` | `varchar(20)` | N | N | - | Y | `'DRAFT'` | N | Y | N | Y | OQ protocol approval summary. DRAFT (being drafted), REVIEW (under review), APPROVAL (under approval), APPROVED (approved), REJECTED (rejected). A display value derived from the statuses of the child rows in the composition using the aggregation rule in the business rules; it is not bulk-written to the child rows. Since the header is not subject to the approval workflow, it has no CANCELLED value. | `DRAFT` |
-| 826 | Record Status | `record_status` | `varchar(20)` | N | N | - | Y | `'DRAFT'` | N | Y | N | Y | OQ execution result approval summary. DRAFT (being drafted), REVIEW (under review), APPROVAL (under approval), APPROVED (approved), REJECTED (rejected). A display value derived from the statuses of the child rows in the composition using the aggregation rule in the business rules; it is not bulk-written to the child rows. Since the header is not subject to the approval workflow, it has no CANCELLED value. | `DRAFT` |
-| 827 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record creation time (UTC) | `2026-08-26T00:00:00Z` |
-| 828 | Author ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | OQ author identifier | `00000000-0000-0000-0000-000000000001` |
-| 829 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record last update time (UTC) | `2026-08-26T00:00:00Z` |
-| 830 | Updated By ID | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | OQ updater identifier | `00000000-0000-0000-0000-000000000001` |
-| 831 | Deleted At | `deleted_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Soft-deletion time. An assessment revision cannot be deleted if its composition (item_revision_refs) contains a test revision with a submission history, or if it is referenced by a submitted document or an electronic signature (rule_oq_assessment_3) | `2026-09-01T00:00:00Z` |
-| 832 | Test Composition per Assessment Revision | `item_revision_refs` | `jsonb` | N | N | - | Y | `'[]'::jsonb` | N | N | N | Y | [{table_name:"oq_item",record_id,version,sort_order}] array. Identifies the full test composition and order of this assessment revision; PKs of unchanged tests from the previous assessment revision may be reused. | - |
+| 818 | OQ ID | `oq_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | OQ assessment document identifier (PK) | `00000000-0000-0000-0000-000000000001` |
+| 819 | Project ID | `project_id` | `uuid` | N | Y | `validation_project.project_id` | Y | - | N | Y | N | Y | Associated Validation project ID | `00000000-0000-0000-0000-000000000001` |
+| 820 | OQ Number | `oq_no` | `varchar(50)` | N | N | - | Y | - | N | N | N | Y | OQ document number. Revision rows of the same document keep the same number. | `OQ-VP-SYS-010-20260529` |
+| 821 | Document Title | `title` | `varchar(255)` | N | N | - | Y | - | N | N | N | Y | Title of the operational qualification assessment document | `Operational Qualification` |
+| 822 | Document Display Version | `version` | `varchar(20)` | N | N | - | Y | - | N | N | N | Y | Display version of the OQ assessment document. Follows the result document (RECORD) version at the time the assessment revision is created, and does not change when only the body is revised (e.g. v1.0, v1.1) | `v1.0` |
+| 823 | Revision Number | `revision_number` | `integer` | N | N | - | Y | - | N | N | N | Y | Revision number of the OQ assessment document (e.g. 1, 2, 3...) | `1` |
+| 824 | Revision Reason | `revision_reason` | `text` | N | N | - | N | - | N | N | N | Y | Reason for the initial creation or revision of the OQ assessment document | `Initial creation` |
+| 825 | Is Current Version | `is_current_version` | `boolean` | N | N | - | Y | `TRUE` | N | Y | N | Y | Whether this is the currently active, latest version of the OQ assessment document (TRUE/FALSE) | `TRUE` |
+| 826 | Protocol Status | `protocol_status` | `varchar(20)` | N | N | - | Y | `'DRAFT'` | N | Y | N | Y | OQ protocol approval summary. DRAFT (being drafted), REVIEW (under review), APPROVAL (under approval), APPROVED (approved), REJECTED (rejected). A display value derived from the statuses of the child rows in the composition using the aggregation rule in the business rules; it is not bulk-written to the child rows. Since the header is not subject to the approval workflow, it has no CANCELLED value. | `DRAFT` |
+| 827 | Record Status | `record_status` | `varchar(20)` | N | N | - | Y | `'DRAFT'` | N | Y | N | Y | OQ execution result approval summary. DRAFT (being drafted), REVIEW (under review), APPROVAL (under approval), APPROVED (approved), REJECTED (rejected). A display value derived from the statuses of the child rows in the composition using the aggregation rule in the business rules; it is not bulk-written to the child rows. Since the header is not subject to the approval workflow, it has no CANCELLED value. | `DRAFT` |
+| 828 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record creation time (UTC) | `2026-08-26T00:00:00Z` |
+| 829 | Author ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | OQ author identifier | `00000000-0000-0000-0000-000000000001` |
+| 830 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record last update time (UTC) | `2026-08-26T00:00:00Z` |
+| 831 | Updated By ID | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | OQ updater identifier | `00000000-0000-0000-0000-000000000001` |
+| 832 | Deleted At | `deleted_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Soft-deletion time. An assessment revision cannot be deleted if its composition (item_revision_refs) contains a test revision with a submission history, or if it is referenced by a submitted document or an electronic signature (rule_oq_assessment_3) | `2026-09-01T00:00:00Z` |
+| 833 | Test Composition per Assessment Revision | `item_revision_refs` | `jsonb` | N | N | - | Y | `'[]'::jsonb` | N | N | N | Y | [{table_name:"oq_item",record_id,version,sort_order}] array. Identifies the full test composition and order of this assessment revision; PKs of unchanged tests from the previous assessment revision may be reused. | - |
 
 #### Constraints
 
@@ -3267,37 +3269,37 @@ The entries of the composition are actual revisions of oq_item and must belong t
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 833 | OQ Item ID | `oq_item_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | PK of a specific protocol revision row of an OQ test item. item_key stays the same across revisions. | `00000000-0000-0000-0000-000000000001` |
-| 834 | OQ ID | `oq_id` | `uuid` | N | Y | `oq_assessment.oq_id` | Y | - | N | Y | N | Y | The parent assessment revision in which this logical test was first registered. Subsequent item revisions keep the same original parent. The actual composition of each assessment revision is looked up in item_revision_refs. | `00000000-0000-0000-0000-000000000001` |
-| 835 | Test Item Logical ID | `item_key` | `uuid` | N | N | - | Y | `gen_random_uuid()` | N | Y | N | Y | Identifier that groups multiple revisions of the same test item. Issued once for a new item and kept on revision. | `00000000-0000-0000-0000-000000000001` |
-| 836 | Test ID | `test_id` | `varchar(50)` | N | N | - | Y | - | N | N | N | Y | Test display ID on the screen, issued at registration in the format OQ-T-{sequence} (e.g. OQ-T-001). Keeps the same value across revisions of the same item; duplicates between different item_keys within a project are prohibited. | `OQ-T-001` |
-| 837 | Test Case | `test_case` | `varchar(255)` | N | N | - | Y | - | N | N | N | Y | Test item title on the screen. Not a separate classification value. | `Audit Trail` |
-| 838 | Test Description | `test_description` | `text` | N | N | - | Y | - | N | N | N | Y | Detailed procedure for performing the test verification | `Audit trail automatically generated when user data is changed` |
-| 839 | Expected Result | `expected_result` | `text` | N | N | - | N | - | N | N | N | Y | Kept to preserve earlier records. The expected result is no longer entered, and new tests store NULL | `Before/after values, user, date/time and IP recorded` |
-| 840 | Protocol Status | `protocol_status` | `varchar(20)` | N | N | - | Y | `'DRAFT'` | N | N | N | Y | DRAFT (being drafted), REVIEW (under review), APPROVAL (under approval), APPROVED (approved), REJECTED (rejected), CANCELLED (cancelled). Independent approval status of this test revision; not overwritten by the parent document status. | `DRAFT` |
-| 841 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record creation time (UTC) | `2026-08-26T00:00:00Z` |
-| 842 | Author ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Item author identifier | `00000000-0000-0000-0000-000000000001` |
-| 843 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record last update time (UTC) | `2026-08-26T00:00:00Z` |
-| 844 | Updated By ID | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Item updater identifier | `00000000-0000-0000-0000-000000000001` |
-| 845 | Deleted At | `deleted_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Deletion time of an unapproved draft. Only DRAFT revisions with no submission history can be deleted; an item with an approval history (an APPROVED revision exists for the same item_key) is handled by disposal (is_disposed, rule_oq_item_7) instead of deletion | `2026-09-01T00:00:00Z` |
-| 846 | Protocol Version | `version` | `varchar(20)` | N | N | - | Y | `'ver1'` | N | N | N | Y | Protocol revision version displayed on the screen. | `ver1` |
-| 847 | Revision Number | `revision_number` | `integer` | N | N | - | Y | `1` | N | N | N | Y | Revision number within the item_key. 1 or greater. | `1` |
-| 848 | Revision Reason | `revision_reason` | `text` | N | N | - | N | - | N | N | N | Y | Reason for change entered when revising an approved protocol. If the test plan is revised automatically because of a revision in an earlier stage, the server records a system message. | - |
-| 849 | Is Current Revision | `is_current_version` | `boolean` | N | N | - | Y | `TRUE` | N | N | N | Y | Whether this is the current working revision of the same item_key. Independent of whether it is the approved version. | `TRUE` |
-| 850 | Acceptance Criteria | `acceptance_criteria` | `text` | N | N | - | Y | - | N | N | N | Y | Acceptance criteria on the screen. Distinct from expected_result (expected result). | `Matches the approved specification` |
-| 851 | Registration Source | `source_type` | `varchar(30)` | N | N | - | Y | `'MANUAL'` | N | N | N | Y | MANUAL (manual entry), LIBRARY (library), SYSTEM_PACKAGE (system package), AI_DRAFT (AI draft). Same codes as requirement / fra_item.source_type | `MANUAL` |
-| 852 | Source Library ID | `source_library_id` | `uuid` | N | Y | `library_item.library_id` | N | - | N | Y | N | Y | The source library item when registered from the library or a system package. The test content is copied at registration and managed independently thereafter. | `00000000-0000-0000-0000-000000000001` |
-| 853 | Source Package Code | `source_package_code` | `varchar(50)` | N | N | - | N | - | N | N | N | Y | Package code when registered from a system package. Stores the system's sub category code. | `C7-2-1` |
-| 854 | Source Package Version | `source_package_version` | `varchar(20)` | N | N | - | N | - | N | N | N | Y | Package version selected at registration. Left empty for now because system packages have no version. | - |
-| 855 | Source Template Code | `source_template_code` | `varchar(50)` | N | N | - | N | - | N | N | N | Y | Test template code selected within the package. | `OQ-PKG-001` |
-| 856 | Item Approval Number | `approval_number` | `varchar(50)` | N | N | - | N | - | N | N | N | Y | Issued when the test's final result is approved and displayed as the item number on the screen. The same logical item number is kept on revision. | `OQ-001` |
-| 857 | Protocol Approval Workflow | `protocol_workflow_id` | `uuid` | N | Y | `workflow_instance.workflow_instance_id` | N | - | N | Y | N | Y | Authoring/review/approval route and history for this protocol revision. | `00000000-0000-0000-0000-000000000001` |
-| 858 | Disposal Reason | `disposal_reason` | `text` | N | N | - | N | - | N | N | N | Y | Reason entered in the disposal approval on the screen. Required when disposal is completed. | - |
-| 859 | Disposal Approval Workflow ID | `disposal_workflow_id` | `uuid` | N | Y | `workflow_instance.workflow_instance_id` | N | - | N | Y | N | Y | Disposal approval workflow (approval_scope=DISPOSAL). Disposal is completed by the final approval of this approval workflow | `00000000-0000-0000-0000-000000000001` |
-| 860 | Disposal Approval Signature | `disposal_signature_id` | `uuid` | N | Y | `electronic_signature.signature_id` | N | - | N | Y | N | Y | Final approval electronic signature of the disposal approval workflow (disposal_workflow_id). | `00000000-0000-0000-0000-000000000001` |
-| 861 | Is Disposed | `is_disposed` | `boolean` | N | N | - | Y | `FALSE` | N | N | N | Y | Disposal status on the screen. Disposed items are excluded from new executions and aggregation; existing records are preserved. | `FALSE` |
-| 862 | Disposed By | `disposed_by` | `uuid` | N | Y | `app_user.user_id` | N | - | N | Y | N | Y | Final approver of the disposal approval workflow | `00000000-0000-0000-0000-000000000001` |
-| 863 | Disposed At | `disposed_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Final approval time of the disposal approval workflow. | `2026-09-01T00:00:00Z` |
+| 834 | OQ Item ID | `oq_item_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | PK of a specific protocol revision row of an OQ test item. item_key stays the same across revisions. | `00000000-0000-0000-0000-000000000001` |
+| 835 | OQ ID | `oq_id` | `uuid` | N | Y | `oq_assessment.oq_id` | Y | - | N | Y | N | Y | The parent assessment revision in which this logical test was first registered. Subsequent item revisions keep the same original parent. The actual composition of each assessment revision is looked up in item_revision_refs. | `00000000-0000-0000-0000-000000000001` |
+| 836 | Test Item Logical ID | `item_key` | `uuid` | N | N | - | Y | `gen_random_uuid()` | N | Y | N | Y | Identifier that groups multiple revisions of the same test item. Issued once for a new item and kept on revision. | `00000000-0000-0000-0000-000000000001` |
+| 837 | Test ID | `test_id` | `varchar(50)` | N | N | - | Y | - | N | N | N | Y | Test display ID on the screen, issued at registration in the format OQ-T-{sequence} (e.g. OQ-T-001). Keeps the same value across revisions of the same item; duplicates between different item_keys within a project are prohibited. | `OQ-T-001` |
+| 838 | Test Case | `test_case` | `varchar(255)` | N | N | - | Y | - | N | N | N | Y | Test item title on the screen. Not a separate classification value. | `Audit Trail` |
+| 839 | Test Description | `test_description` | `text` | N | N | - | Y | - | N | N | N | Y | Detailed procedure for performing the test verification | `Audit trail automatically generated when user data is changed` |
+| 840 | Expected Result | `expected_result` | `text` | N | N | - | N | - | N | N | N | Y | Kept to preserve earlier records. The expected result is no longer entered, and new tests store NULL | `Before/after values, user, date/time and IP recorded` |
+| 841 | Protocol Status | `protocol_status` | `varchar(20)` | N | N | - | Y | `'DRAFT'` | N | N | N | Y | DRAFT (being drafted), REVIEW (under review), APPROVAL (under approval), APPROVED (approved), REJECTED (rejected), CANCELLED (cancelled). Independent approval status of this test revision; not overwritten by the parent document status. | `DRAFT` |
+| 842 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record creation time (UTC) | `2026-08-26T00:00:00Z` |
+| 843 | Author ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Item author identifier | `00000000-0000-0000-0000-000000000001` |
+| 844 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record last update time (UTC) | `2026-08-26T00:00:00Z` |
+| 845 | Updated By ID | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Item updater identifier | `00000000-0000-0000-0000-000000000001` |
+| 846 | Deleted At | `deleted_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Deletion time of an unapproved draft. Only DRAFT revisions with no submission history can be deleted; an item with an approval history (an APPROVED revision exists for the same item_key) is handled by disposal (is_disposed, rule_oq_item_7) instead of deletion | `2026-09-01T00:00:00Z` |
+| 847 | Protocol Version | `version` | `varchar(20)` | N | N | - | Y | `'ver1'` | N | N | N | Y | Protocol revision version displayed on the screen. | `ver1` |
+| 848 | Revision Number | `revision_number` | `integer` | N | N | - | Y | `1` | N | N | N | Y | Revision number within the item_key. 1 or greater. | `1` |
+| 849 | Revision Reason | `revision_reason` | `text` | N | N | - | N | - | N | N | N | Y | Reason for change entered when revising an approved protocol. If the test plan is revised automatically because of a revision in an earlier stage, the server records a system message. | - |
+| 850 | Is Current Revision | `is_current_version` | `boolean` | N | N | - | Y | `TRUE` | N | N | N | Y | Whether this is the current working revision of the same item_key. Independent of whether it is the approved version. | `TRUE` |
+| 851 | Acceptance Criteria | `acceptance_criteria` | `text` | N | N | - | Y | - | N | N | N | Y | Acceptance criteria on the screen. Distinct from expected_result (expected result). | `Matches the approved specification` |
+| 852 | Registration Source | `source_type` | `varchar(30)` | N | N | - | Y | `'MANUAL'` | N | N | N | Y | MANUAL (manual entry), LIBRARY (library), SYSTEM_PACKAGE (system package), AI_DRAFT (AI draft). Same codes as requirement / fra_item.source_type | `MANUAL` |
+| 853 | Source Library ID | `source_library_id` | `uuid` | N | Y | `library_item.library_id` | N | - | N | Y | N | Y | The source library item when registered from the library or a system package. The test content is copied at registration and managed independently thereafter. | `00000000-0000-0000-0000-000000000001` |
+| 854 | Source Package Code | `source_package_code` | `varchar(50)` | N | N | - | N | - | N | N | N | Y | Package code when registered from a system package. Stores the system's sub category code. | `C7-2-1` |
+| 855 | Source Package Version | `source_package_version` | `varchar(20)` | N | N | - | N | - | N | N | N | Y | Package version selected at registration. Left empty for now because system packages have no version. | - |
+| 856 | Source Template Code | `source_template_code` | `varchar(50)` | N | N | - | N | - | N | N | N | Y | Test template code selected within the package. | `OQ-PKG-001` |
+| 857 | Item Approval Number | `approval_number` | `varchar(50)` | N | N | - | N | - | N | N | N | Y | Issued when the test's final result is approved and displayed as the item number on the screen. The same logical item number is kept on revision. | `OQ-001` |
+| 858 | Protocol Approval Workflow | `protocol_workflow_id` | `uuid` | N | Y | `workflow_instance.workflow_instance_id` | N | - | N | Y | N | Y | Authoring/review/approval route and history for this protocol revision. | `00000000-0000-0000-0000-000000000001` |
+| 859 | Disposal Reason | `disposal_reason` | `text` | N | N | - | N | - | N | N | N | Y | Reason entered in the disposal approval on the screen. Required when disposal is completed. | - |
+| 860 | Disposal Approval Workflow ID | `disposal_workflow_id` | `uuid` | N | Y | `workflow_instance.workflow_instance_id` | N | - | N | Y | N | Y | Disposal approval workflow (approval_scope=DISPOSAL). Disposal is completed by the final approval of this approval workflow | `00000000-0000-0000-0000-000000000001` |
+| 861 | Disposal Approval Signature | `disposal_signature_id` | `uuid` | N | Y | `electronic_signature.signature_id` | N | - | N | Y | N | Y | Final approval electronic signature of the disposal approval workflow (disposal_workflow_id). | `00000000-0000-0000-0000-000000000001` |
+| 862 | Is Disposed | `is_disposed` | `boolean` | N | N | - | Y | `FALSE` | N | N | N | Y | Disposal status on the screen. Disposed items are excluded from new executions and aggregation; existing records are preserved. | `FALSE` |
+| 863 | Disposed By | `disposed_by` | `uuid` | N | Y | `app_user.user_id` | N | - | N | Y | N | Y | Final approver of the disposal approval workflow | `00000000-0000-0000-0000-000000000001` |
+| 864 | Disposed At | `disposed_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Final approval time of the disposal approval workflow. | `2026-09-01T00:00:00Z` |
 
 #### Constraints
 
@@ -3348,14 +3350,14 @@ All revisions of the same item_key belong to the same project. The item numbers 
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 864 | Step ID | `step_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of this row | `00000000-0000-0000-0000-000000000001` |
-| 865 | Test Revision ID | `oq_item_id` | `uuid` | N | Y | `oq_item.oq_item_id` | Y | - | N | Y | N | Y | References oq_item.oq_item_id | `00000000-0000-0000-0000-000000000001` |
-| 866 | Step Order | `step_order` | `integer` | N | N | - | Y | - | N | N | N | Y | Display order of the detailed step on the screen. 1 or greater. | `1` |
-| 867 | Step Content | `instruction` | `text` | N | N | - | Y | - | N | N | N | Y | Step body text that is added, edited and deleted on the screen. | - |
-| 868 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Created At | `2026-09-01T00:00:00Z` |
-| 869 | Created By | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
-| 870 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Updated At | `2026-09-01T00:00:00Z` |
-| 871 | Updated By | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 865 | Step ID | `step_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of this row | `00000000-0000-0000-0000-000000000001` |
+| 866 | Test Revision ID | `oq_item_id` | `uuid` | N | Y | `oq_item.oq_item_id` | Y | - | N | Y | N | Y | References oq_item.oq_item_id | `00000000-0000-0000-0000-000000000001` |
+| 867 | Step Order | `step_order` | `integer` | N | N | - | Y | - | N | N | N | Y | Display order of the detailed step on the screen. 1 or greater. | `1` |
+| 868 | Step Content | `instruction` | `text` | N | N | - | Y | - | N | N | N | Y | Step body text that is added, edited and deleted on the screen. | - |
+| 869 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Created At | `2026-09-01T00:00:00Z` |
+| 870 | Created By | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 871 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Updated At | `2026-09-01T00:00:00Z` |
+| 872 | Updated By | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
 
 #### Constraints
 
@@ -3391,31 +3393,31 @@ Step completion status and attached evidence are not design values of this table
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 872 | Execution ID | `execution_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of this row | `00000000-0000-0000-0000-000000000001` |
-| 873 | Executed Protocol Revision ID | `oq_item_id` | `uuid` | N | Y | `oq_item.oq_item_id` | Y | - | N | Y | N | Y | References oq_item.oq_item_id | `00000000-0000-0000-0000-000000000001` |
-| 874 | Execution Attempt | `attempt_no` | `integer` | N | N | - | Y | `1` | N | N | N | Y | 1 for the first execution, 2 or greater for re-execution. The re-execution count on the screen is attempt_no - 1. | `1` |
-| 875 | Result Correction Number | `record_revision` | `integer` | N | N | - | Y | `1` | N | N | N | Y | Sequence number in the correction history of results of the same attempt. Distinct from re-execution. | `1` |
-| 876 | Is Current Result Correction | `is_current_revision` | `boolean` | N | N | - | Y | `TRUE` | N | N | N | Y | Whether this is the currently valid result record for the same test revision and attempt. Result correction rows that are being drafted or cancelled are FALSE; the value is switched when the correction is finalized as RECORDED. | `TRUE` |
-| 877 | Actual Result | `actual_result` | `text` | N | N | - | N | - | N | N | N | Y | Actual result entered on the screen. Required when registering the judgment result. | - |
-| 878 | Execution Judgment | `qualification_result` | `varchar(20)` | N | N | - | N | - | N | N | N | Y | PASS, FAIL, NA (not applicable). Not executed is represented as NULL; distinct from the approval status. | `PASS` |
-| 879 | Execution Date | `performed_on` | `date` | N | N | - | N | - | N | N | N | Y | Date (Korean date) on which the result was electronically signed. Set by the server from executed_at and not entered by the user. The completion time of each step is kept in oq_step_execution.confirmed_at. | `2026-09-16` |
-| 880 | Executed By | `executed_by` | `uuid` | N | Y | `app_user.user_id` | N | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
-| 881 | Result Recorded At | `executed_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Time the judgment result was registered via electronic signature. | `2026-09-01T00:00:00Z` |
-| 882 | Execution Signature ID | `execution_signature_id` | `uuid` | N | Y | `electronic_signature.signature_id` | N | - | N | Y | N | Y | Electronic signature entered when registering the execution result. The password is not stored. | `00000000-0000-0000-0000-000000000001` |
-| 883 | Execution Progress Status | `execution_status` | `varchar(20)` | N | N | - | Y | `'IN_PROGRESS'` | N | N | N | Y | IN_PROGRESS (performing steps / entering results), RECORDED (judgment result registered), ABORTED (aborted without registering a result; for a result correction row, cancellation of the in-progress correction). Deviations and final approval are managed separately. | `IN_PROGRESS` |
-| 884 | Result Approval Status | `record_status` | `varchar(20)` | N | N | - | Y | `'DRAFT'` | N | N | N | Y | DRAFT (being drafted), REVIEW (under review), APPROVAL (under approval), APPROVED (approved), REJECTED (rejected), CANCELLED (cancelled). Managed independently of the protocol approval status. A correction after rejection/cancellation is handled as a new record_revision of the same attempt_no. | `DRAFT` |
-| 885 | Result Approval Workflow | `result_workflow_id` | `uuid` | N | Y | `workflow_instance.workflow_instance_id` | N | - | N | Y | N | Y | Final result review and approval route for this attempt and result correction. | `00000000-0000-0000-0000-000000000001` |
-| 886 | Result Approval Version | `approval_version` | `varchar(20)` | N | N | - | N | - | N | N | N | Y | Display version of the finally approved test result. Increased as ver1, ver2 and so on each time a result is finally approved. Distinct from the protocol version. | `ver1` |
-| 887 | Deviation Reason | `deviation_reason` | `text` | N | N | - | N | - | N | N | N | Y | Deviation reason as entered at the time the FAIL result was registered. | - |
-| 888 | Immediate Action | `immediate_action` | `text` | N | N | - | N | - | N | N | N | Y | Immediate action as entered at the time the FAIL result was registered. | - |
-| 889 | Result Correction Reason | `revision_reason` | `text` | N | N | - | N | - | N | N | N | Y | Reason for correcting the result when record_revision is incremented. | - |
-| 890 | Abort Reason | `abort_reason` | `text` | N | N | - | N | - | N | N | N | Y | Reason for aborting the execution without registering a result, or for cancelling an in-progress result correction (ABORTED). Required for ABORTED | - |
-| 891 | Abort Signature ID | `abort_signature_id` | `uuid` | N | Y | `electronic_signature.signature_id` | N | - | N | Y | N | Y | Electronic signature entered by the assignee after confirming the abort reason when aborting the execution or cancelling a result correction (signature_action=ABORT; the signature target is this execution_id). Distinct from the result registration signature (execution_signature_id); required for ABORTED | `00000000-0000-0000-0000-000000000001` |
-| 892 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Created At | `2026-09-01T00:00:00Z` |
-| 893 | Created By | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
-| 894 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Updated At | `2026-09-01T00:00:00Z` |
-| 895 | Updated By | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
-| 896 | Validation Baseline at Execution | `system_baseline_id` | `uuid` | N | Y | `project_system_baseline.baseline_id` | N | - | N | Y | N | Y | Fixes the project's current baseline at the start of execution. Required before result registration and signing; not overwritten by later changes to the project baseline. | - |
+| 873 | Execution ID | `execution_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of this row | `00000000-0000-0000-0000-000000000001` |
+| 874 | Executed Protocol Revision ID | `oq_item_id` | `uuid` | N | Y | `oq_item.oq_item_id` | Y | - | N | Y | N | Y | References oq_item.oq_item_id | `00000000-0000-0000-0000-000000000001` |
+| 875 | Execution Attempt | `attempt_no` | `integer` | N | N | - | Y | `1` | N | N | N | Y | 1 for the first execution, 2 or greater for re-execution. The re-execution count on the screen is attempt_no - 1. | `1` |
+| 876 | Result Correction Number | `record_revision` | `integer` | N | N | - | Y | `1` | N | N | N | Y | Sequence number in the correction history of results of the same attempt. Distinct from re-execution. | `1` |
+| 877 | Is Current Result Correction | `is_current_revision` | `boolean` | N | N | - | Y | `TRUE` | N | N | N | Y | Whether this is the currently valid result record for the same test revision and attempt. Result correction rows that are being drafted or cancelled are FALSE; the value is switched when the correction is finalized as RECORDED. | `TRUE` |
+| 878 | Actual Result | `actual_result` | `text` | N | N | - | N | - | N | N | N | Y | Actual result entered on the screen. Required when registering the judgment result. | - |
+| 879 | Execution Judgment | `qualification_result` | `varchar(20)` | N | N | - | N | - | N | N | N | Y | PASS, FAIL, NA (not applicable). Not executed is represented as NULL; distinct from the approval status. | `PASS` |
+| 880 | Execution Date | `performed_on` | `date` | N | N | - | N | - | N | N | N | Y | Date (Korean date) on which the result was electronically signed. Set by the server from executed_at and not entered by the user. The completion time of each step is kept in oq_step_execution.confirmed_at. | `2026-09-16` |
+| 881 | Executed By | `executed_by` | `uuid` | N | Y | `app_user.user_id` | N | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 882 | Result Recorded At | `executed_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Time the judgment result was registered via electronic signature. | `2026-09-01T00:00:00Z` |
+| 883 | Execution Signature ID | `execution_signature_id` | `uuid` | N | Y | `electronic_signature.signature_id` | N | - | N | Y | N | Y | Electronic signature entered when registering the execution result. The password is not stored. | `00000000-0000-0000-0000-000000000001` |
+| 884 | Execution Progress Status | `execution_status` | `varchar(20)` | N | N | - | Y | `'IN_PROGRESS'` | N | N | N | Y | IN_PROGRESS (performing steps / entering results), RECORDED (judgment result registered), ABORTED (aborted without registering a result; for a result correction row, cancellation of the in-progress correction). Deviations and final approval are managed separately. | `IN_PROGRESS` |
+| 885 | Result Approval Status | `record_status` | `varchar(20)` | N | N | - | Y | `'DRAFT'` | N | N | N | Y | DRAFT (being drafted), REVIEW (under review), APPROVAL (under approval), APPROVED (approved), REJECTED (rejected), CANCELLED (cancelled). Managed independently of the protocol approval status. A correction after rejection/cancellation is handled as a new record_revision of the same attempt_no. | `DRAFT` |
+| 886 | Result Approval Workflow | `result_workflow_id` | `uuid` | N | Y | `workflow_instance.workflow_instance_id` | N | - | N | Y | N | Y | Final result review and approval route for this attempt and result correction. | `00000000-0000-0000-0000-000000000001` |
+| 887 | Result Approval Version | `approval_version` | `varchar(20)` | N | N | - | N | - | N | N | N | Y | Display version of the finally approved test result. Increased as ver1, ver2 and so on each time a result is finally approved. Distinct from the protocol version. | `ver1` |
+| 888 | Deviation Reason | `deviation_reason` | `text` | N | N | - | N | - | N | N | N | Y | Deviation reason as entered at the time the FAIL result was registered. | - |
+| 889 | Immediate Action | `immediate_action` | `text` | N | N | - | N | - | N | N | N | Y | Immediate action as entered at the time the FAIL result was registered. | - |
+| 890 | Result Correction Reason | `revision_reason` | `text` | N | N | - | N | - | N | N | N | Y | Reason for correcting the result when record_revision is incremented. | - |
+| 891 | Abort Reason | `abort_reason` | `text` | N | N | - | N | - | N | N | N | Y | Reason for aborting the execution without registering a result, or for cancelling an in-progress result correction (ABORTED). Required for ABORTED | - |
+| 892 | Abort Signature ID | `abort_signature_id` | `uuid` | N | Y | `electronic_signature.signature_id` | N | - | N | Y | N | Y | Electronic signature entered by the assignee after confirming the abort reason when aborting the execution or cancelling a result correction (signature_action=ABORT; the signature target is this execution_id). Distinct from the result registration signature (execution_signature_id); required for ABORTED | `00000000-0000-0000-0000-000000000001` |
+| 893 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Created At | `2026-09-01T00:00:00Z` |
+| 894 | Created By | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 895 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Updated At | `2026-09-01T00:00:00Z` |
+| 896 | Updated By | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 897 | Validation Baseline at Execution | `system_baseline_id` | `uuid` | N | Y | `project_system_baseline.baseline_id` | N | - | N | Y | N | Y | Fixes the project's current baseline at the start of execution. Required before result registration and signing; not overwritten by later changes to the project baseline. | - |
 
 #### Constraints
 
@@ -3467,16 +3469,16 @@ system_baseline_id must belong to the same project as the test. The validity of 
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 897 | Step Execution ID | `step_execution_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of this row | `00000000-0000-0000-0000-000000000001` |
-| 898 | Execution ID | `execution_id` | `uuid` | N | Y | `oq_execution.execution_id` | Y | - | N | Y | N | Y | References oq_execution.execution_id | `00000000-0000-0000-0000-000000000001` |
-| 899 | Step ID | `step_id` | `uuid` | N | Y | `oq_step.step_id` | Y | - | N | Y | N | Y | References oq_step.step_id | `00000000-0000-0000-0000-000000000001` |
-| 900 | Step Completed | `is_confirmed` | `boolean` | N | N | - | Y | `FALSE` | N | N | N | Y | Complete/cancel value of the detailed step on the screen. | `FALSE` |
-| 901 | Completed By | `confirmed_by` | `uuid` | N | Y | `app_user.user_id` | N | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
-| 902 | Completed At | `confirmed_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Time the step was marked as completed. | `2026-09-01T00:00:00Z` |
-| 903 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Created At | `2026-09-01T00:00:00Z` |
-| 904 | Created By | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
-| 905 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Updated At | `2026-09-01T00:00:00Z` |
-| 906 | Updated By | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 898 | Step Execution ID | `step_execution_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of this row | `00000000-0000-0000-0000-000000000001` |
+| 899 | Execution ID | `execution_id` | `uuid` | N | Y | `oq_execution.execution_id` | Y | - | N | Y | N | Y | References oq_execution.execution_id | `00000000-0000-0000-0000-000000000001` |
+| 900 | Step ID | `step_id` | `uuid` | N | Y | `oq_step.step_id` | Y | - | N | Y | N | Y | References oq_step.step_id | `00000000-0000-0000-0000-000000000001` |
+| 901 | Step Completed | `is_confirmed` | `boolean` | N | N | - | Y | `FALSE` | N | N | N | Y | Complete/cancel value of the detailed step on the screen. | `FALSE` |
+| 902 | Completed By | `confirmed_by` | `uuid` | N | Y | `app_user.user_id` | N | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 903 | Completed At | `confirmed_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Time the step was marked as completed. | `2026-09-01T00:00:00Z` |
+| 904 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Created At | `2026-09-01T00:00:00Z` |
+| 905 | Created By | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 906 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Updated At | `2026-09-01T00:00:00Z` |
+| 907 | Updated By | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
 
 #### Constraints
 
@@ -3514,22 +3516,22 @@ Step attachment files are linked via evidence_link with OQ_STEP_EXECUTION / step
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 907 | PQ ID | `pq_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | PQ assessment document identifier (PK) | `00000000-0000-0000-0000-000000000001` |
-| 908 | Project ID | `project_id` | `uuid` | N | Y | `validation_project.project_id` | Y | - | N | Y | N | Y | Associated Validation project ID | `00000000-0000-0000-0000-000000000001` |
-| 909 | PQ Number | `pq_no` | `varchar(50)` | N | N | - | Y | - | N | N | N | Y | PQ document number. Revision rows of the same document keep the same number. | `PQ-VP-SYS-008-20260422` |
-| 910 | Document Title | `title` | `varchar(255)` | N | N | - | Y | - | N | N | N | Y | Title of the performance qualification assessment document | `Performance Qualification` |
-| 911 | Document Display Version | `version` | `varchar(20)` | N | N | - | Y | - | N | N | N | Y | Display version of the PQ assessment document. Follows the result document (RECORD) version at the time the assessment revision is created, and does not change when only the body is revised (e.g. v1.0, v1.1) | `v1.0` |
-| 912 | Revision Number | `revision_number` | `integer` | N | N | - | Y | - | N | N | N | Y | Revision number of the PQ assessment document (e.g. 1, 2, 3...) | `1` |
-| 913 | Revision Reason | `revision_reason` | `text` | N | N | - | N | - | N | N | N | Y | Reason for the initial creation or revision of the PQ assessment document | `Initial creation` |
-| 914 | Is Current Version | `is_current_version` | `boolean` | N | N | - | Y | `TRUE` | N | Y | N | Y | Whether this is the currently active, latest version of the PQ assessment document (TRUE/FALSE) | `TRUE` |
-| 915 | Protocol Status | `protocol_status` | `varchar(20)` | N | N | - | Y | `'DRAFT'` | N | Y | N | Y | PQ protocol approval summary. DRAFT (being drafted), REVIEW (under review), APPROVAL (under approval), APPROVED (approved), REJECTED (rejected). A display value derived from the statuses of the child rows in the composition using the aggregation rule in the business rules; it is not bulk-written to the child rows. Since the header is not subject to the approval workflow, it has no CANCELLED value. | `DRAFT` |
-| 916 | Record Status | `record_status` | `varchar(20)` | N | N | - | Y | `'DRAFT'` | N | Y | N | Y | PQ execution result approval summary. DRAFT (being drafted), REVIEW (under review), APPROVAL (under approval), APPROVED (approved), REJECTED (rejected). A display value derived from the statuses of the child rows in the composition using the aggregation rule in the business rules; it is not bulk-written to the child rows. Since the header is not subject to the approval workflow, it has no CANCELLED value. | `DRAFT` |
-| 917 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record creation time (UTC) | `2026-08-26T00:00:00Z` |
-| 918 | Author ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | PQ author identifier | `00000000-0000-0000-0000-000000000001` |
-| 919 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record last update time (UTC) | `2026-08-26T00:00:00Z` |
-| 920 | Updated By ID | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | PQ updater identifier | `00000000-0000-0000-0000-000000000001` |
-| 921 | Deleted At | `deleted_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Soft-deletion time. An assessment revision cannot be deleted if its composition (item_revision_refs) contains a test revision with a submission history, or if it is referenced by a submitted document or an electronic signature (rule_pq_assessment_3) | `2026-09-01T00:00:00Z` |
-| 922 | Test Composition per Assessment Revision | `item_revision_refs` | `jsonb` | N | N | - | Y | `'[]'::jsonb` | N | N | N | Y | [{table_name:"pq_item",record_id,version,sort_order}] array. Identifies the full test composition and order of this assessment revision; PKs of unchanged tests from the previous assessment revision may be reused. | - |
+| 908 | PQ ID | `pq_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | PQ assessment document identifier (PK) | `00000000-0000-0000-0000-000000000001` |
+| 909 | Project ID | `project_id` | `uuid` | N | Y | `validation_project.project_id` | Y | - | N | Y | N | Y | Associated Validation project ID | `00000000-0000-0000-0000-000000000001` |
+| 910 | PQ Number | `pq_no` | `varchar(50)` | N | N | - | Y | - | N | N | N | Y | PQ document number. Revision rows of the same document keep the same number. | `PQ-VP-SYS-008-20260422` |
+| 911 | Document Title | `title` | `varchar(255)` | N | N | - | Y | - | N | N | N | Y | Title of the performance qualification assessment document | `Performance Qualification` |
+| 912 | Document Display Version | `version` | `varchar(20)` | N | N | - | Y | - | N | N | N | Y | Display version of the PQ assessment document. Follows the result document (RECORD) version at the time the assessment revision is created, and does not change when only the body is revised (e.g. v1.0, v1.1) | `v1.0` |
+| 913 | Revision Number | `revision_number` | `integer` | N | N | - | Y | - | N | N | N | Y | Revision number of the PQ assessment document (e.g. 1, 2, 3...) | `1` |
+| 914 | Revision Reason | `revision_reason` | `text` | N | N | - | N | - | N | N | N | Y | Reason for the initial creation or revision of the PQ assessment document | `Initial creation` |
+| 915 | Is Current Version | `is_current_version` | `boolean` | N | N | - | Y | `TRUE` | N | Y | N | Y | Whether this is the currently active, latest version of the PQ assessment document (TRUE/FALSE) | `TRUE` |
+| 916 | Protocol Status | `protocol_status` | `varchar(20)` | N | N | - | Y | `'DRAFT'` | N | Y | N | Y | PQ protocol approval summary. DRAFT (being drafted), REVIEW (under review), APPROVAL (under approval), APPROVED (approved), REJECTED (rejected). A display value derived from the statuses of the child rows in the composition using the aggregation rule in the business rules; it is not bulk-written to the child rows. Since the header is not subject to the approval workflow, it has no CANCELLED value. | `DRAFT` |
+| 917 | Record Status | `record_status` | `varchar(20)` | N | N | - | Y | `'DRAFT'` | N | Y | N | Y | PQ execution result approval summary. DRAFT (being drafted), REVIEW (under review), APPROVAL (under approval), APPROVED (approved), REJECTED (rejected). A display value derived from the statuses of the child rows in the composition using the aggregation rule in the business rules; it is not bulk-written to the child rows. Since the header is not subject to the approval workflow, it has no CANCELLED value. | `DRAFT` |
+| 918 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record creation time (UTC) | `2026-08-26T00:00:00Z` |
+| 919 | Author ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | PQ author identifier | `00000000-0000-0000-0000-000000000001` |
+| 920 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record last update time (UTC) | `2026-08-26T00:00:00Z` |
+| 921 | Updated By ID | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | PQ updater identifier | `00000000-0000-0000-0000-000000000001` |
+| 922 | Deleted At | `deleted_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Soft-deletion time. An assessment revision cannot be deleted if its composition (item_revision_refs) contains a test revision with a submission history, or if it is referenced by a submitted document or an electronic signature (rule_pq_assessment_3) | `2026-09-01T00:00:00Z` |
+| 923 | Test Composition per Assessment Revision | `item_revision_refs` | `jsonb` | N | N | - | Y | `'[]'::jsonb` | N | N | N | Y | [{table_name:"pq_item",record_id,version,sort_order}] array. Identifies the full test composition and order of this assessment revision; PKs of unchanged tests from the previous assessment revision may be reused. | - |
 
 #### Constraints
 
@@ -3574,37 +3576,37 @@ The entries of the composition are actual revisions of pq_item and must belong t
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 923 | PQ Item ID | `pq_item_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | PK of a specific protocol revision row of a PQ test item. item_key stays the same across revisions. | `00000000-0000-0000-0000-000000000001` |
-| 924 | PQ ID | `pq_id` | `uuid` | N | Y | `pq_assessment.pq_id` | Y | - | N | Y | N | Y | The parent assessment revision in which this logical test was first registered. Subsequent item revisions keep the same original parent. The actual composition of each assessment revision is looked up in item_revision_refs. | `00000000-0000-0000-0000-000000000001` |
-| 925 | Test ID | `test_id` | `varchar(50)` | N | N | - | Y | - | N | N | N | Y | Test display ID on the screen, issued at registration in the format PQ-T-{sequence} (e.g. PQ-T-001). Keeps the same value across revisions of the same item; duplicates between different item_keys within a project are prohibited. | `PQ-T-001` |
-| 926 | Test Case | `test_case` | `varchar(255)` | N | N | - | Y | - | N | N | N | Y | Test item title on the screen. Not a separate classification value. | `Business scenario verification` |
-| 927 | Test Item Logical ID | `item_key` | `uuid` | N | N | - | Y | `gen_random_uuid()` | N | Y | N | Y | Identifier that groups multiple revisions of the same test item. Issued once for a new item and kept on revision. | `00000000-0000-0000-0000-000000000001` |
-| 928 | Test Description | `test_description` | `text` | N | N | - | Y | - | N | N | N | Y | Detailed procedure for performing the PQ test verification | `Verify normal completion of the production process for 3 or more consecutive batches` |
-| 929 | Expected Result | `expected_result` | `text` | N | N | - | N | - | N | N | N | Y | Kept to preserve earlier records. The expected result is no longer entered, and new tests store NULL | `All batches must be produced normally to completion in accordance with specifications` |
-| 930 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record creation time (UTC) | `2026-08-26T00:00:00Z` |
-| 931 | Author ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Item author identifier | `00000000-0000-0000-0000-000000000001` |
-| 932 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record last update time (UTC) | `2026-08-26T00:00:00Z` |
-| 933 | Updated By ID | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Item updater identifier | `00000000-0000-0000-0000-000000000001` |
-| 934 | Deleted At | `deleted_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Deletion time of an unapproved draft. Only DRAFT revisions with no submission history can be deleted; an item with an approval history (an APPROVED revision exists for the same item_key) is handled by disposal (is_disposed, rule_pq_item_7) instead of deletion | `2026-09-01T00:00:00Z` |
-| 935 | Protocol Version | `version` | `varchar(20)` | N | N | - | Y | `'ver1'` | N | N | N | Y | Protocol revision version displayed on the screen. | `ver1` |
-| 936 | Revision Number | `revision_number` | `integer` | N | N | - | Y | `1` | N | N | N | Y | Revision number within the item_key. 1 or greater. | `1` |
-| 937 | Revision Reason | `revision_reason` | `text` | N | N | - | N | - | N | N | N | Y | Reason for change entered when revising an approved protocol. If the test plan is revised automatically because of a revision in an earlier stage, the server records a system message. | - |
-| 938 | Is Current Revision | `is_current_version` | `boolean` | N | N | - | Y | `TRUE` | N | N | N | Y | Whether this is the current working revision of the same item_key. Independent of whether it is the approved version. | `TRUE` |
-| 939 | Protocol Status | `protocol_status` | `varchar(20)` | N | N | - | Y | `'DRAFT'` | N | N | N | Y | DRAFT (being drafted), REVIEW (under review), APPROVAL (under approval), APPROVED (approved), REJECTED (rejected), CANCELLED (cancelled). Independent approval status of this test revision; not overwritten by the parent document status. | `DRAFT` |
-| 940 | Acceptance Criteria | `acceptance_criteria` | `text` | N | N | - | Y | - | N | N | N | Y | Acceptance criteria on the screen. Distinct from expected_result (expected result). | `Matches the approved specification` |
-| 941 | Registration Source | `source_type` | `varchar(30)` | N | N | - | Y | `'MANUAL'` | N | N | N | Y | MANUAL (manual entry), LIBRARY (library), SYSTEM_PACKAGE (system package), AI_DRAFT (AI draft). Same codes as requirement / fra_item.source_type | `MANUAL` |
-| 942 | Source Library ID | `source_library_id` | `uuid` | N | Y | `library_item.library_id` | N | - | N | Y | N | Y | The source library item when registered from the library or a system package. The test content is copied at registration and managed independently thereafter. | `00000000-0000-0000-0000-000000000001` |
-| 943 | Source Package Code | `source_package_code` | `varchar(50)` | N | N | - | N | - | N | N | N | Y | Package code when registered from a system package. Stores the system's sub category code. | `C7-2-1` |
-| 944 | Source Package Version | `source_package_version` | `varchar(20)` | N | N | - | N | - | N | N | N | Y | Package version selected at registration. Left empty for now because system packages have no version. | - |
-| 945 | Source Template Code | `source_template_code` | `varchar(50)` | N | N | - | N | - | N | N | N | Y | Test template code selected within the package. | `PQ-PKG-001` |
-| 946 | Item Approval Number | `approval_number` | `varchar(50)` | N | N | - | N | - | N | N | N | Y | Issued when the test's final result is approved and displayed as the item number on the screen. The same logical item number is kept on revision. | `PQ-001` |
-| 947 | Protocol Approval Workflow | `protocol_workflow_id` | `uuid` | N | Y | `workflow_instance.workflow_instance_id` | N | - | N | Y | N | Y | Authoring/review/approval route and history for this protocol revision. | `00000000-0000-0000-0000-000000000001` |
-| 948 | Disposal Reason | `disposal_reason` | `text` | N | N | - | N | - | N | N | N | Y | Reason entered in the disposal approval on the screen. Required when disposal is completed. | - |
-| 949 | Disposal Approval Workflow ID | `disposal_workflow_id` | `uuid` | N | Y | `workflow_instance.workflow_instance_id` | N | - | N | Y | N | Y | Disposal approval workflow (approval_scope=DISPOSAL). Disposal is completed by the final approval of this approval workflow | `00000000-0000-0000-0000-000000000001` |
-| 950 | Disposal Approval Signature | `disposal_signature_id` | `uuid` | N | Y | `electronic_signature.signature_id` | N | - | N | Y | N | Y | Final approval electronic signature of the disposal approval workflow (disposal_workflow_id). | `00000000-0000-0000-0000-000000000001` |
-| 951 | Is Disposed | `is_disposed` | `boolean` | N | N | - | Y | `FALSE` | N | N | N | Y | Disposal status on the screen. Disposed items are excluded from new executions and aggregation; existing records are preserved. | `FALSE` |
-| 952 | Disposed By | `disposed_by` | `uuid` | N | Y | `app_user.user_id` | N | - | N | Y | N | Y | Final approver of the disposal approval workflow | `00000000-0000-0000-0000-000000000001` |
-| 953 | Disposed At | `disposed_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Final approval time of the disposal approval workflow. | `2026-09-01T00:00:00Z` |
+| 924 | PQ Item ID | `pq_item_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | PK of a specific protocol revision row of a PQ test item. item_key stays the same across revisions. | `00000000-0000-0000-0000-000000000001` |
+| 925 | PQ ID | `pq_id` | `uuid` | N | Y | `pq_assessment.pq_id` | Y | - | N | Y | N | Y | The parent assessment revision in which this logical test was first registered. Subsequent item revisions keep the same original parent. The actual composition of each assessment revision is looked up in item_revision_refs. | `00000000-0000-0000-0000-000000000001` |
+| 926 | Test ID | `test_id` | `varchar(50)` | N | N | - | Y | - | N | N | N | Y | Test display ID on the screen, issued at registration in the format PQ-T-{sequence} (e.g. PQ-T-001). Keeps the same value across revisions of the same item; duplicates between different item_keys within a project are prohibited. | `PQ-T-001` |
+| 927 | Test Case | `test_case` | `varchar(255)` | N | N | - | Y | - | N | N | N | Y | Test item title on the screen. Not a separate classification value. | `Business scenario verification` |
+| 928 | Test Item Logical ID | `item_key` | `uuid` | N | N | - | Y | `gen_random_uuid()` | N | Y | N | Y | Identifier that groups multiple revisions of the same test item. Issued once for a new item and kept on revision. | `00000000-0000-0000-0000-000000000001` |
+| 929 | Test Description | `test_description` | `text` | N | N | - | Y | - | N | N | N | Y | Detailed procedure for performing the PQ test verification | `Verify normal completion of the production process for 3 or more consecutive batches` |
+| 930 | Expected Result | `expected_result` | `text` | N | N | - | N | - | N | N | N | Y | Kept to preserve earlier records. The expected result is no longer entered, and new tests store NULL | `All batches must be produced normally to completion in accordance with specifications` |
+| 931 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record creation time (UTC) | `2026-08-26T00:00:00Z` |
+| 932 | Author ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Item author identifier | `00000000-0000-0000-0000-000000000001` |
+| 933 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record last update time (UTC) | `2026-08-26T00:00:00Z` |
+| 934 | Updated By ID | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Item updater identifier | `00000000-0000-0000-0000-000000000001` |
+| 935 | Deleted At | `deleted_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Deletion time of an unapproved draft. Only DRAFT revisions with no submission history can be deleted; an item with an approval history (an APPROVED revision exists for the same item_key) is handled by disposal (is_disposed, rule_pq_item_7) instead of deletion | `2026-09-01T00:00:00Z` |
+| 936 | Protocol Version | `version` | `varchar(20)` | N | N | - | Y | `'ver1'` | N | N | N | Y | Protocol revision version displayed on the screen. | `ver1` |
+| 937 | Revision Number | `revision_number` | `integer` | N | N | - | Y | `1` | N | N | N | Y | Revision number within the item_key. 1 or greater. | `1` |
+| 938 | Revision Reason | `revision_reason` | `text` | N | N | - | N | - | N | N | N | Y | Reason for change entered when revising an approved protocol. If the test plan is revised automatically because of a revision in an earlier stage, the server records a system message. | - |
+| 939 | Is Current Revision | `is_current_version` | `boolean` | N | N | - | Y | `TRUE` | N | N | N | Y | Whether this is the current working revision of the same item_key. Independent of whether it is the approved version. | `TRUE` |
+| 940 | Protocol Status | `protocol_status` | `varchar(20)` | N | N | - | Y | `'DRAFT'` | N | N | N | Y | DRAFT (being drafted), REVIEW (under review), APPROVAL (under approval), APPROVED (approved), REJECTED (rejected), CANCELLED (cancelled). Independent approval status of this test revision; not overwritten by the parent document status. | `DRAFT` |
+| 941 | Acceptance Criteria | `acceptance_criteria` | `text` | N | N | - | Y | - | N | N | N | Y | Acceptance criteria on the screen. Distinct from expected_result (expected result). | `Matches the approved specification` |
+| 942 | Registration Source | `source_type` | `varchar(30)` | N | N | - | Y | `'MANUAL'` | N | N | N | Y | MANUAL (manual entry), LIBRARY (library), SYSTEM_PACKAGE (system package), AI_DRAFT (AI draft). Same codes as requirement / fra_item.source_type | `MANUAL` |
+| 943 | Source Library ID | `source_library_id` | `uuid` | N | Y | `library_item.library_id` | N | - | N | Y | N | Y | The source library item when registered from the library or a system package. The test content is copied at registration and managed independently thereafter. | `00000000-0000-0000-0000-000000000001` |
+| 944 | Source Package Code | `source_package_code` | `varchar(50)` | N | N | - | N | - | N | N | N | Y | Package code when registered from a system package. Stores the system's sub category code. | `C7-2-1` |
+| 945 | Source Package Version | `source_package_version` | `varchar(20)` | N | N | - | N | - | N | N | N | Y | Package version selected at registration. Left empty for now because system packages have no version. | - |
+| 946 | Source Template Code | `source_template_code` | `varchar(50)` | N | N | - | N | - | N | N | N | Y | Test template code selected within the package. | `PQ-PKG-001` |
+| 947 | Item Approval Number | `approval_number` | `varchar(50)` | N | N | - | N | - | N | N | N | Y | Issued when the test's final result is approved and displayed as the item number on the screen. The same logical item number is kept on revision. | `PQ-001` |
+| 948 | Protocol Approval Workflow | `protocol_workflow_id` | `uuid` | N | Y | `workflow_instance.workflow_instance_id` | N | - | N | Y | N | Y | Authoring/review/approval route and history for this protocol revision. | `00000000-0000-0000-0000-000000000001` |
+| 949 | Disposal Reason | `disposal_reason` | `text` | N | N | - | N | - | N | N | N | Y | Reason entered in the disposal approval on the screen. Required when disposal is completed. | - |
+| 950 | Disposal Approval Workflow ID | `disposal_workflow_id` | `uuid` | N | Y | `workflow_instance.workflow_instance_id` | N | - | N | Y | N | Y | Disposal approval workflow (approval_scope=DISPOSAL). Disposal is completed by the final approval of this approval workflow | `00000000-0000-0000-0000-000000000001` |
+| 951 | Disposal Approval Signature | `disposal_signature_id` | `uuid` | N | Y | `electronic_signature.signature_id` | N | - | N | Y | N | Y | Final approval electronic signature of the disposal approval workflow (disposal_workflow_id). | `00000000-0000-0000-0000-000000000001` |
+| 952 | Is Disposed | `is_disposed` | `boolean` | N | N | - | Y | `FALSE` | N | N | N | Y | Disposal status on the screen. Disposed items are excluded from new executions and aggregation; existing records are preserved. | `FALSE` |
+| 953 | Disposed By | `disposed_by` | `uuid` | N | Y | `app_user.user_id` | N | - | N | Y | N | Y | Final approver of the disposal approval workflow | `00000000-0000-0000-0000-000000000001` |
+| 954 | Disposed At | `disposed_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Final approval time of the disposal approval workflow. | `2026-09-01T00:00:00Z` |
 
 #### Constraints
 
@@ -3655,14 +3657,14 @@ All revisions of the same item_key belong to the same project. The item numbers 
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 954 | Step ID | `step_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of this row | `00000000-0000-0000-0000-000000000001` |
-| 955 | Test Revision ID | `pq_item_id` | `uuid` | N | Y | `pq_item.pq_item_id` | Y | - | N | Y | N | Y | References pq_item.pq_item_id | `00000000-0000-0000-0000-000000000001` |
-| 956 | Step Order | `step_order` | `integer` | N | N | - | Y | - | N | N | N | Y | Display order of the detailed step on the screen. 1 or greater. | `1` |
-| 957 | Step Content | `instruction` | `text` | N | N | - | Y | - | N | N | N | Y | Step body text that is added, edited and deleted on the screen. | - |
-| 958 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Created At | `2026-09-01T00:00:00Z` |
-| 959 | Created By | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
-| 960 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Updated At | `2026-09-01T00:00:00Z` |
-| 961 | Updated By | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 955 | Step ID | `step_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of this row | `00000000-0000-0000-0000-000000000001` |
+| 956 | Test Revision ID | `pq_item_id` | `uuid` | N | Y | `pq_item.pq_item_id` | Y | - | N | Y | N | Y | References pq_item.pq_item_id | `00000000-0000-0000-0000-000000000001` |
+| 957 | Step Order | `step_order` | `integer` | N | N | - | Y | - | N | N | N | Y | Display order of the detailed step on the screen. 1 or greater. | `1` |
+| 958 | Step Content | `instruction` | `text` | N | N | - | Y | - | N | N | N | Y | Step body text that is added, edited and deleted on the screen. | - |
+| 959 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Created At | `2026-09-01T00:00:00Z` |
+| 960 | Created By | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 961 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Updated At | `2026-09-01T00:00:00Z` |
+| 962 | Updated By | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
 
 #### Constraints
 
@@ -3698,31 +3700,31 @@ Step completion status and attached evidence are not design values of this table
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 962 | Execution ID | `execution_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of this row | `00000000-0000-0000-0000-000000000001` |
-| 963 | Executed Protocol Revision ID | `pq_item_id` | `uuid` | N | Y | `pq_item.pq_item_id` | Y | - | N | Y | N | Y | References pq_item.pq_item_id | `00000000-0000-0000-0000-000000000001` |
-| 964 | Execution Attempt | `attempt_no` | `integer` | N | N | - | Y | `1` | N | N | N | Y | 1 for the first execution, 2 or greater for re-execution. The re-execution count on the screen is attempt_no - 1. | `1` |
-| 965 | Result Correction Number | `record_revision` | `integer` | N | N | - | Y | `1` | N | N | N | Y | Sequence number in the correction history of results of the same attempt. Distinct from re-execution. | `1` |
-| 966 | Is Current Result Correction | `is_current_revision` | `boolean` | N | N | - | Y | `TRUE` | N | N | N | Y | Whether this is the currently valid result record for the same test revision and attempt. Result correction rows that are being drafted or cancelled are FALSE; the value is switched when the correction is finalized as RECORDED. | `TRUE` |
-| 967 | Actual Result | `actual_result` | `text` | N | N | - | N | - | N | N | N | Y | Actual result entered on the screen. Required when registering the judgment result. | - |
-| 968 | Execution Judgment | `qualification_result` | `varchar(20)` | N | N | - | N | - | N | N | N | Y | PASS, FAIL, NA (not applicable). Not executed is represented as NULL; distinct from the approval status. | `PASS` |
-| 969 | Execution Date | `performed_on` | `date` | N | N | - | N | - | N | N | N | Y | Date (Korean date) on which the result was electronically signed. Set by the server from executed_at and not entered by the user. The completion time of each step is kept in pq_step_execution.confirmed_at. | `2026-09-16` |
-| 970 | Executed By | `executed_by` | `uuid` | N | Y | `app_user.user_id` | N | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
-| 971 | Result Recorded At | `executed_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Time the judgment result was registered via electronic signature. | `2026-09-01T00:00:00Z` |
-| 972 | Execution Signature ID | `execution_signature_id` | `uuid` | N | Y | `electronic_signature.signature_id` | N | - | N | Y | N | Y | Electronic signature entered when registering the execution result. The password is not stored. | `00000000-0000-0000-0000-000000000001` |
-| 973 | Execution Progress Status | `execution_status` | `varchar(20)` | N | N | - | Y | `'IN_PROGRESS'` | N | N | N | Y | IN_PROGRESS (performing steps / entering results), RECORDED (judgment result registered), ABORTED (aborted without registering a result; for a result correction row, cancellation of the in-progress correction). Deviations and final approval are managed separately. | `IN_PROGRESS` |
-| 974 | Result Approval Status | `record_status` | `varchar(20)` | N | N | - | Y | `'DRAFT'` | N | N | N | Y | DRAFT (being drafted), REVIEW (under review), APPROVAL (under approval), APPROVED (approved), REJECTED (rejected), CANCELLED (cancelled). Managed independently of the protocol approval status. A correction after rejection/cancellation is handled as a new record_revision of the same attempt_no. | `DRAFT` |
-| 975 | Result Approval Workflow | `result_workflow_id` | `uuid` | N | Y | `workflow_instance.workflow_instance_id` | N | - | N | Y | N | Y | Final result review and approval route for this attempt and result correction. | `00000000-0000-0000-0000-000000000001` |
-| 976 | Result Approval Version | `approval_version` | `varchar(20)` | N | N | - | N | - | N | N | N | Y | Display version of the finally approved test result. Increased as ver1, ver2 and so on each time a result is finally approved. Distinct from the protocol version. | `ver1` |
-| 977 | Deviation Reason | `deviation_reason` | `text` | N | N | - | N | - | N | N | N | Y | Deviation reason as entered at the time the FAIL result was registered. | - |
-| 978 | Immediate Action | `immediate_action` | `text` | N | N | - | N | - | N | N | N | Y | Immediate action as entered at the time the FAIL result was registered. | - |
-| 979 | Result Correction Reason | `revision_reason` | `text` | N | N | - | N | - | N | N | N | Y | Reason for correcting the result when record_revision is incremented. | - |
-| 980 | Abort Reason | `abort_reason` | `text` | N | N | - | N | - | N | N | N | Y | Reason for aborting the execution without registering a result, or for cancelling an in-progress result correction (ABORTED). Required for ABORTED | - |
-| 981 | Abort Signature ID | `abort_signature_id` | `uuid` | N | Y | `electronic_signature.signature_id` | N | - | N | Y | N | Y | Electronic signature entered by the assignee after confirming the abort reason when aborting the execution or cancelling a result correction (signature_action=ABORT; the signature target is this execution_id). Distinct from the result registration signature (execution_signature_id); required for ABORTED | `00000000-0000-0000-0000-000000000001` |
-| 982 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Created At | `2026-09-01T00:00:00Z` |
-| 983 | Created By | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
-| 984 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Updated At | `2026-09-01T00:00:00Z` |
-| 985 | Updated By | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
-| 986 | Validation Baseline at Execution | `system_baseline_id` | `uuid` | N | Y | `project_system_baseline.baseline_id` | N | - | N | Y | N | Y | Fixes the project's current baseline at the start of execution. Required before result registration and signing; not overwritten by later changes to the project baseline. | - |
+| 963 | Execution ID | `execution_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of this row | `00000000-0000-0000-0000-000000000001` |
+| 964 | Executed Protocol Revision ID | `pq_item_id` | `uuid` | N | Y | `pq_item.pq_item_id` | Y | - | N | Y | N | Y | References pq_item.pq_item_id | `00000000-0000-0000-0000-000000000001` |
+| 965 | Execution Attempt | `attempt_no` | `integer` | N | N | - | Y | `1` | N | N | N | Y | 1 for the first execution, 2 or greater for re-execution. The re-execution count on the screen is attempt_no - 1. | `1` |
+| 966 | Result Correction Number | `record_revision` | `integer` | N | N | - | Y | `1` | N | N | N | Y | Sequence number in the correction history of results of the same attempt. Distinct from re-execution. | `1` |
+| 967 | Is Current Result Correction | `is_current_revision` | `boolean` | N | N | - | Y | `TRUE` | N | N | N | Y | Whether this is the currently valid result record for the same test revision and attempt. Result correction rows that are being drafted or cancelled are FALSE; the value is switched when the correction is finalized as RECORDED. | `TRUE` |
+| 968 | Actual Result | `actual_result` | `text` | N | N | - | N | - | N | N | N | Y | Actual result entered on the screen. Required when registering the judgment result. | - |
+| 969 | Execution Judgment | `qualification_result` | `varchar(20)` | N | N | - | N | - | N | N | N | Y | PASS, FAIL, NA (not applicable). Not executed is represented as NULL; distinct from the approval status. | `PASS` |
+| 970 | Execution Date | `performed_on` | `date` | N | N | - | N | - | N | N | N | Y | Date (Korean date) on which the result was electronically signed. Set by the server from executed_at and not entered by the user. The completion time of each step is kept in pq_step_execution.confirmed_at. | `2026-09-16` |
+| 971 | Executed By | `executed_by` | `uuid` | N | Y | `app_user.user_id` | N | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 972 | Result Recorded At | `executed_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Time the judgment result was registered via electronic signature. | `2026-09-01T00:00:00Z` |
+| 973 | Execution Signature ID | `execution_signature_id` | `uuid` | N | Y | `electronic_signature.signature_id` | N | - | N | Y | N | Y | Electronic signature entered when registering the execution result. The password is not stored. | `00000000-0000-0000-0000-000000000001` |
+| 974 | Execution Progress Status | `execution_status` | `varchar(20)` | N | N | - | Y | `'IN_PROGRESS'` | N | N | N | Y | IN_PROGRESS (performing steps / entering results), RECORDED (judgment result registered), ABORTED (aborted without registering a result; for a result correction row, cancellation of the in-progress correction). Deviations and final approval are managed separately. | `IN_PROGRESS` |
+| 975 | Result Approval Status | `record_status` | `varchar(20)` | N | N | - | Y | `'DRAFT'` | N | N | N | Y | DRAFT (being drafted), REVIEW (under review), APPROVAL (under approval), APPROVED (approved), REJECTED (rejected), CANCELLED (cancelled). Managed independently of the protocol approval status. A correction after rejection/cancellation is handled as a new record_revision of the same attempt_no. | `DRAFT` |
+| 976 | Result Approval Workflow | `result_workflow_id` | `uuid` | N | Y | `workflow_instance.workflow_instance_id` | N | - | N | Y | N | Y | Final result review and approval route for this attempt and result correction. | `00000000-0000-0000-0000-000000000001` |
+| 977 | Result Approval Version | `approval_version` | `varchar(20)` | N | N | - | N | - | N | N | N | Y | Display version of the finally approved test result. Increased as ver1, ver2 and so on each time a result is finally approved. Distinct from the protocol version. | `ver1` |
+| 978 | Deviation Reason | `deviation_reason` | `text` | N | N | - | N | - | N | N | N | Y | Deviation reason as entered at the time the FAIL result was registered. | - |
+| 979 | Immediate Action | `immediate_action` | `text` | N | N | - | N | - | N | N | N | Y | Immediate action as entered at the time the FAIL result was registered. | - |
+| 980 | Result Correction Reason | `revision_reason` | `text` | N | N | - | N | - | N | N | N | Y | Reason for correcting the result when record_revision is incremented. | - |
+| 981 | Abort Reason | `abort_reason` | `text` | N | N | - | N | - | N | N | N | Y | Reason for aborting the execution without registering a result, or for cancelling an in-progress result correction (ABORTED). Required for ABORTED | - |
+| 982 | Abort Signature ID | `abort_signature_id` | `uuid` | N | Y | `electronic_signature.signature_id` | N | - | N | Y | N | Y | Electronic signature entered by the assignee after confirming the abort reason when aborting the execution or cancelling a result correction (signature_action=ABORT; the signature target is this execution_id). Distinct from the result registration signature (execution_signature_id); required for ABORTED | `00000000-0000-0000-0000-000000000001` |
+| 983 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Created At | `2026-09-01T00:00:00Z` |
+| 984 | Created By | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 985 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Updated At | `2026-09-01T00:00:00Z` |
+| 986 | Updated By | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 987 | Validation Baseline at Execution | `system_baseline_id` | `uuid` | N | Y | `project_system_baseline.baseline_id` | N | - | N | Y | N | Y | Fixes the project's current baseline at the start of execution. Required before result registration and signing; not overwritten by later changes to the project baseline. | - |
 
 #### Constraints
 
@@ -3774,16 +3776,16 @@ system_baseline_id must belong to the same project as the test. The validity of 
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 987 | Step Execution ID | `step_execution_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of this row | `00000000-0000-0000-0000-000000000001` |
-| 988 | Execution ID | `execution_id` | `uuid` | N | Y | `pq_execution.execution_id` | Y | - | N | Y | N | Y | References pq_execution.execution_id | `00000000-0000-0000-0000-000000000001` |
-| 989 | Step ID | `step_id` | `uuid` | N | Y | `pq_step.step_id` | Y | - | N | Y | N | Y | References pq_step.step_id | `00000000-0000-0000-0000-000000000001` |
-| 990 | Step Completed | `is_confirmed` | `boolean` | N | N | - | Y | `FALSE` | N | N | N | Y | Complete/cancel value of the detailed step on the screen. | `FALSE` |
-| 991 | Completed By | `confirmed_by` | `uuid` | N | Y | `app_user.user_id` | N | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
-| 992 | Completed At | `confirmed_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Time the step was marked as completed. | `2026-09-01T00:00:00Z` |
-| 993 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Created At | `2026-09-01T00:00:00Z` |
-| 994 | Created By | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
-| 995 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Updated At | `2026-09-01T00:00:00Z` |
-| 996 | Updated By | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 988 | Step Execution ID | `step_execution_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of this row | `00000000-0000-0000-0000-000000000001` |
+| 989 | Execution ID | `execution_id` | `uuid` | N | Y | `pq_execution.execution_id` | Y | - | N | Y | N | Y | References pq_execution.execution_id | `00000000-0000-0000-0000-000000000001` |
+| 990 | Step ID | `step_id` | `uuid` | N | Y | `pq_step.step_id` | Y | - | N | Y | N | Y | References pq_step.step_id | `00000000-0000-0000-0000-000000000001` |
+| 991 | Step Completed | `is_confirmed` | `boolean` | N | N | - | Y | `FALSE` | N | N | N | Y | Complete/cancel value of the detailed step on the screen. | `FALSE` |
+| 992 | Completed By | `confirmed_by` | `uuid` | N | Y | `app_user.user_id` | N | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 993 | Completed At | `confirmed_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Time the step was marked as completed. | `2026-09-01T00:00:00Z` |
+| 994 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Created At | `2026-09-01T00:00:00Z` |
+| 995 | Created By | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 996 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Updated At | `2026-09-01T00:00:00Z` |
+| 997 | Updated By | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
 
 #### Constraints
 
@@ -3821,26 +3823,26 @@ Step attachment files are linked through evidence_link with PQ_STEP_EXECUTION / 
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 997 | VSR ID | `vsr_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | VSR assessment document identifier (PK) | `00000000-0000-0000-0000-000000000001` |
-| 998 | Project ID | `project_id` | `uuid` | N | Y | `validation_project.project_id` | Y | - | N | Y | N | Y | Associated Validation project ID | `00000000-0000-0000-0000-000000000001` |
-| 999 | VSR Number | `vsr_no` | `varchar(50)` | N | N | - | Y | - | N | N | N | Y | VSR document number. The same number is kept across revisions. | `VSR-VP-SYS-008-20260422` |
-| 1000 | Document Title | `title` | `varchar(255)` | N | N | - | Y | - | N | N | N | Y | Title of the validation summary report | `Validation Summary Report` |
-| 1001 | Validation Conclusion | `overall_conclusion` | `varchar(100)` | N | N | - | N | - | N | N | N | Y | Overall validation conclusion. Optional, and distinct from the business approval status. | - |
-| 1002 | Conclusion Details | `conclusion_remarks` | `text` | N | N | - | N | - | N | N | N | Y | Detailed explanation and conditions of the validation conclusion. NULL is allowed. | `Final approval possible after the OQ-GMP-02 deviation is resolved` |
-| 1003 | Document Display Version | `version` | `varchar(20)` | N | N | - | Y | - | N | N | N | Y | Display version of the VSR assessment document (e.g. v1.0, v1.1) | `v1.0` |
-| 1004 | Revision Number | `revision_number` | `integer` | N | N | - | Y | - | N | N | N | Y | Revision number of the VSR assessment document (e.g. 1, 2, 3...) | `1` |
-| 1005 | Revision Reason | `revision_reason` | `text` | N | N | - | N | - | N | N | N | Y | Reason for the new creation or revision of the VSR assessment document | `Initial creation` |
-| 1006 | Is Current Version | `is_current_version` | `boolean` | N | N | - | Y | `TRUE` | N | Y | N | Y | Whether this is the currently active latest version of the VSR assessment document (TRUE/FALSE) | `TRUE` |
-| 1007 | Document Status | `status` | `varchar(20)` | N | N | - | Y | `'DRAFT'` | N | N | N | Y | VSR business confirmation status. DRAFT (being drafted), REVIEW (under review), APPROVAL (under approval), APPROVED (approved), REJECTED (rejected), CANCELLED (cancelled). Modifications after REJECTED or CANCELLED are handled as a new VSR revision. Distinct from the approval status of the separately generated deliverable. | `DRAFT` |
-| 1008 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record creation time (UTC) | `2026-08-26T00:00:00Z` |
-| 1009 | Author ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Identifier of the VSR author | `00000000-0000-0000-0000-000000000001` |
-| 1010 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record last update time (UTC) | `2026-08-26T00:00:00Z` |
-| 1011 | Updated By ID | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Identifier of the user who updated the VSR | `00000000-0000-0000-0000-000000000001` |
-| 1012 | Deleted At | `deleted_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Soft-deletion time | `2026-09-01T00:00:00Z` |
-| 1013 | Source Fingerprint | `source_fingerprint` | `varchar(64)` | N | N | - | Y | - | N | N | N | Y | SHA-256 computed from the project's selected activities and the source revision references and summary values. Used to determine whether re-confirmation is needed when changes occur. | - |
-| 1014 | Aggregation Time | `captured_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Time when the current VSR activity summary was generated. | `2026-09-01T00:00:00Z` |
-| 1015 | VSR Confirmation Workflow | `workflow_instance_id` | `uuid` | N | Y | `workflow_instance.workflow_instance_id` | N | - | N | Y | N | Y | Request, review and approval route for VSR business confirmation. | `00000000-0000-0000-0000-000000000001` |
-| 1016 | VSR Confirmation Signature | `approval_signature_id` | `uuid` | N | Y | `electronic_signature.signature_id` | N | - | N | Y | N | Y | Electronic signature on completion of the final VSR confirmation. | `00000000-0000-0000-0000-000000000001` |
+| 998 | VSR ID | `vsr_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | VSR assessment document identifier (PK) | `00000000-0000-0000-0000-000000000001` |
+| 999 | Project ID | `project_id` | `uuid` | N | Y | `validation_project.project_id` | Y | - | N | Y | N | Y | Associated Validation project ID | `00000000-0000-0000-0000-000000000001` |
+| 1000 | VSR Number | `vsr_no` | `varchar(50)` | N | N | - | Y | - | N | N | N | Y | VSR document number. The same number is kept across revisions. | `VSR-VP-SYS-008-20260422` |
+| 1001 | Document Title | `title` | `varchar(255)` | N | N | - | Y | - | N | N | N | Y | Title of the validation summary report | `Validation Summary Report` |
+| 1002 | Validation Conclusion | `overall_conclusion` | `varchar(100)` | N | N | - | N | - | N | N | N | Y | Overall validation conclusion. Optional, and distinct from the business approval status. | - |
+| 1003 | Conclusion Details | `conclusion_remarks` | `text` | N | N | - | N | - | N | N | N | Y | Detailed explanation and conditions of the validation conclusion. NULL is allowed. | `Final approval possible after the OQ-GMP-02 deviation is resolved` |
+| 1004 | Document Display Version | `version` | `varchar(20)` | N | N | - | Y | - | N | N | N | Y | Display version of the VSR assessment document (e.g. v1.0, v1.1) | `v1.0` |
+| 1005 | Revision Number | `revision_number` | `integer` | N | N | - | Y | - | N | N | N | Y | Revision number of the VSR assessment document (e.g. 1, 2, 3...) | `1` |
+| 1006 | Revision Reason | `revision_reason` | `text` | N | N | - | N | - | N | N | N | Y | Reason for the new creation or revision of the VSR assessment document | `Initial creation` |
+| 1007 | Is Current Version | `is_current_version` | `boolean` | N | N | - | Y | `TRUE` | N | Y | N | Y | Whether this is the currently active latest version of the VSR assessment document (TRUE/FALSE) | `TRUE` |
+| 1008 | Document Status | `status` | `varchar(20)` | N | N | - | Y | `'DRAFT'` | N | N | N | Y | VSR business confirmation status. DRAFT (being drafted), REVIEW (under review), APPROVAL (under approval), APPROVED (approved), REJECTED (rejected), CANCELLED (cancelled). Modifications after REJECTED or CANCELLED are handled as a new VSR revision. Distinct from the approval status of the separately generated deliverable. | `DRAFT` |
+| 1009 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record creation time (UTC) | `2026-08-26T00:00:00Z` |
+| 1010 | Author ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Identifier of the VSR author | `00000000-0000-0000-0000-000000000001` |
+| 1011 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record last update time (UTC) | `2026-08-26T00:00:00Z` |
+| 1012 | Updated By ID | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Identifier of the user who updated the VSR | `00000000-0000-0000-0000-000000000001` |
+| 1013 | Deleted At | `deleted_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Soft-deletion time | `2026-09-01T00:00:00Z` |
+| 1014 | Source Fingerprint | `source_fingerprint` | `varchar(64)` | N | N | - | Y | - | N | N | N | Y | SHA-256 computed from the project's selected activities and the source revision references and summary values. Used to determine whether re-confirmation is needed when changes occur. | - |
+| 1015 | Aggregation Time | `captured_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Time when the current VSR activity summary was generated. | `2026-09-01T00:00:00Z` |
+| 1016 | VSR Confirmation Workflow | `workflow_instance_id` | `uuid` | N | Y | `workflow_instance.workflow_instance_id` | N | - | N | Y | N | Y | Request, review and approval route for VSR business confirmation. | `00000000-0000-0000-0000-000000000001` |
+| 1017 | VSR Confirmation Signature | `approval_signature_id` | `uuid` | N | Y | `electronic_signature.signature_id` | N | - | N | Y | N | Y | Electronic signature on completion of the final VSR confirmation. | `00000000-0000-0000-0000-000000000001` |
 
 #### Constraints
 
@@ -3880,26 +3882,26 @@ This is a record for confirming the source status of the on-screen activity summ
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 1017 | VSR Item ID | `vsr_item_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | VSR activity summary item identifier (PK) | `00000000-0000-0000-0000-000000000001` |
-| 1018 | VSR ID | `vsr_id` | `uuid` | N | Y | `vsr_assessment.vsr_id` | Y | - | N | Y | N | Y | Identifier of the parent VSR document | `00000000-0000-0000-0000-000000000001` |
-| 1019 | Activity Type | `activity_code` | `varchar(50)` | N | N | - | Y | - | N | N | N | Y | Aggregated activity code: VP, VA, QIA, URS, FDS_GROUP (F&DS on screen), FRA, DQ, IQ, OQ, PQ. RTM excluded; the VSR's own status is shown in the header. | `IQ` |
-| 1020 | Document Number | `doc_no` | `varchar(100)` | N | N | - | N | - | N | N | N | Y | Document number of the activity as displayed at aggregation time. NULL if not approved or not generated. | `VP-SYS-008-20260422 · URS` |
-| 1021 | Revision No. | `revision_no` | `varchar(20)` | N | N | - | N | - | N | N | N | Y | Source approval version as displayed at aggregation time. NULL if not approved or not generated. Identification of the specific revision is preserved in source_revision_refs. | `ver1` |
-| 1022 | Deviation Count | `deviation_info` | `varchar(100)` | N | N | - | N | - | N | N | N | Y | Snapshot of the deviation count and open-item status displayed at aggregation time. Not edited manually on its own. | - |
-| 1023 | Conclusion / Status | `item_status` | `varchar(20)` | N | N | - | Y | `'DRAFT'` | N | N | N | Y | Activity approval status at aggregation time: DRAFT (being drafted), REVIEW (under review), APPROVAL (under approval), APPROVED (approved), REJECTED (rejected), CANCELLED (cancelled). Snapshot automatically retrieved from the source business status. | `APPROVED` |
-| 1024 | Approver Name | `approver_name` | `varchar(50)` | N | N | - | N | - | N | N | Y | Y | Snapshot of the approver's display name at the time of source approval. | `Gildong Hong` |
-| 1025 | Approval Date | `approval_date` | `date` | N | N | - | N | - | N | N | N | Y | Snapshot of the approval date for screen display at the time of source approval. The exact signature time is retrieved from the source record. | `2024-02-20` |
-| 1026 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record creation time (UTC) | `2026-08-26T00:00:00Z` |
-| 1027 | Author ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Item author identifier | `00000000-0000-0000-0000-000000000001` |
-| 1028 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record last update time (UTC) | `2026-08-26T00:00:00Z` |
-| 1029 | Updated By ID | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Item updater identifier | `00000000-0000-0000-0000-000000000001` |
-| 1030 | Deleted At | `deleted_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Soft-deletion time | `2026-09-01T00:00:00Z` |
-| 1031 | Project Activity ID | `project_activity_id` | `uuid` | N | Y | `project_activity.project_activity_id` | Y | - | N | Y | N | Y | Selected activity in the same project as the VSR. | `00000000-0000-0000-0000-000000000001` |
-| 1032 | Deliverable Revision ID | `document_revision_id` | `uuid` | N | Y | `deliverable_revision.document_revision_id` | N | - | N | Y | N | Y | Revision referenced when a deliverable document has been generated. For IQ/OQ/PQ it is a revision of a document_type=RECORD document, and for other activities a revision of a STAGE_DELIVERABLE document; the document's project_activity_id must be the same as this row's. May be NULL for stages that have only business item approval. | `00000000-0000-0000-0000-000000000001` |
-| 1033 | Source Revision References | `source_revision_refs` | `jsonb` | N | N | - | Y | `'[]'::jsonb` | N | N | N | Y | List of the exact business revisions on which the aggregation is based: [{table_name, record_id, version}]. table_name is the actual table name; IQ/OQ/PQ results use the execution_id of iq_execution / oq_execution / pq_execution, and FDS/DDS use the revision PK fds_spec.fds_id / dds_spec.dds_id. Empty array for unapproved stages. | `[]` |
-| 1034 | Source Summary Snapshot | `source_snapshot` | `jsonb` | N | N | - | Y | `'{}'::jsonb` | N | N | Y | Y | The columns / rows of the approval table and the approval information at aggregation time. Together with the source revision references it fixes the displayed values; empty object for unapproved stages. | `{}` |
-| 1035 | Activity Source Fingerprint | `source_fingerprint` | `varchar(64)` | N | N | - | N | - | N | N | N | Y | Hash of the source references and snapshot of the stage. NULL if there is no approved source. | - |
-| 1036 | Activity Display Order | `sort_order` | `integer` | N | N | - | Y | - | N | N | N | Y | Order of the selected activities in the project. | `1` |
+| 1018 | VSR Item ID | `vsr_item_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | VSR activity summary item identifier (PK) | `00000000-0000-0000-0000-000000000001` |
+| 1019 | VSR ID | `vsr_id` | `uuid` | N | Y | `vsr_assessment.vsr_id` | Y | - | N | Y | N | Y | Identifier of the parent VSR document | `00000000-0000-0000-0000-000000000001` |
+| 1020 | Activity Type | `activity_code` | `varchar(50)` | N | N | - | Y | - | N | N | N | Y | Aggregated activity code: VP, VA, QIA, URS, FDS_GROUP (F&DS on screen), FRA, DQ, IQ, OQ, PQ. RTM excluded; the VSR's own status is shown in the header. | `IQ` |
+| 1021 | Document Number | `doc_no` | `varchar(100)` | N | N | - | N | - | N | N | N | Y | Document number of the activity as displayed at aggregation time. NULL if not approved or not generated. | `VP-SYS-008-20260422 · URS` |
+| 1022 | Revision No. | `revision_no` | `varchar(20)` | N | N | - | N | - | N | N | N | Y | Source approval version as displayed at aggregation time. NULL if not approved or not generated. Identification of the specific revision is preserved in source_revision_refs. | `ver1` |
+| 1023 | Deviation Count | `deviation_info` | `varchar(100)` | N | N | - | N | - | N | N | N | Y | Snapshot of the deviation count and open-item status displayed at aggregation time. Not edited manually on its own. | - |
+| 1024 | Conclusion / Status | `item_status` | `varchar(20)` | N | N | - | Y | `'DRAFT'` | N | N | N | Y | Activity approval status at aggregation time: DRAFT (being drafted), REVIEW (under review), APPROVAL (under approval), APPROVED (approved), REJECTED (rejected), CANCELLED (cancelled). Snapshot automatically retrieved from the source business status. | `APPROVED` |
+| 1025 | Approver Name | `approver_name` | `varchar(50)` | N | N | - | N | - | N | N | Y | Y | Snapshot of the approver's display name at the time of source approval. | `Gildong Hong` |
+| 1026 | Approval Date | `approval_date` | `date` | N | N | - | N | - | N | N | N | Y | Snapshot of the approval date for screen display at the time of source approval. The exact signature time is retrieved from the source record. | `2024-02-20` |
+| 1027 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record creation time (UTC) | `2026-08-26T00:00:00Z` |
+| 1028 | Author ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Item author identifier | `00000000-0000-0000-0000-000000000001` |
+| 1029 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record last update time (UTC) | `2026-08-26T00:00:00Z` |
+| 1030 | Updated By ID | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Item updater identifier | `00000000-0000-0000-0000-000000000001` |
+| 1031 | Deleted At | `deleted_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Soft-deletion time | `2026-09-01T00:00:00Z` |
+| 1032 | Project Activity ID | `project_activity_id` | `uuid` | N | Y | `project_activity.project_activity_id` | Y | - | N | Y | N | Y | Selected activity in the same project as the VSR. | `00000000-0000-0000-0000-000000000001` |
+| 1033 | Deliverable Revision ID | `document_revision_id` | `uuid` | N | Y | `deliverable_revision.document_revision_id` | N | - | N | Y | N | Y | Revision referenced when a deliverable document has been generated. For IQ/OQ/PQ it is a revision of a document_type=RECORD document, and for other activities a revision of a STAGE_DELIVERABLE document; the document's project_activity_id must be the same as this row's. May be NULL for stages that have only business item approval. | `00000000-0000-0000-0000-000000000001` |
+| 1034 | Source Revision References | `source_revision_refs` | `jsonb` | N | N | - | Y | `'[]'::jsonb` | N | N | N | Y | List of the exact business revisions on which the aggregation is based: [{table_name, record_id, version}]. table_name is the actual table name; IQ/OQ/PQ results use the execution_id of iq_execution / oq_execution / pq_execution, and FDS/DDS use the revision PK fds_spec.fds_id / dds_spec.dds_id. Empty array for unapproved stages. | `[]` |
+| 1035 | Source Summary Snapshot | `source_snapshot` | `jsonb` | N | N | - | Y | `'{}'::jsonb` | N | N | Y | Y | The columns / rows of the approval table and the approval information at aggregation time. Together with the source revision references it fixes the displayed values; empty object for unapproved stages. | `{}` |
+| 1036 | Activity Source Fingerprint | `source_fingerprint` | `varchar(64)` | N | N | - | N | - | N | N | N | Y | Hash of the source references and snapshot of the stage. NULL if there is no approved source. | - |
+| 1037 | Activity Display Order | `sort_order` | `integer` | N | N | - | Y | - | N | N | N | Y | Order of the selected activities in the project. | `1` |
 
 #### Constraints
 
@@ -3942,23 +3944,23 @@ source_revision_refs is a polymorphic reference list of actual table names, revi
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 1037 | Workflow Instance ID | `workflow_instance_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of the per-document review/approval workflow | `00000000-0000-0000-0000-000000000001` |
-| 1038 | Target Table Name | `target_table_name` | `varchar(100)` | N | N | - | Y | - | N | N | N | Y | Name of the table subject to review/approval. Only the tables allowed for each approval_scope (see the table in the business rules) are permitted. | `fds_spec` |
-| 1039 | Target Record ID | `target_record_id` | `uuid` | N | N | - | Y | - | N | N | N | Y | PK of the target table row. As a polymorphic reference it is not an actual FK; the target's existence, project and version are validated together. | `00000000-0000-0000-0000-000000000001` |
-| 1040 | Target Document Version | `target_version` | `varchar(100)` | N | N | - | Y | - | N | N | N | Y | Display version or revision number of the approval target. For inventory it corresponds to system_asset.revision_number, and for a closure request to CLOSE-{request_version} | `v1.0` |
-| 1041 | Submitter ID | `requested_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | User who submitted the document to the review/approval process | `00000000-0000-0000-0000-000000000001` |
-| 1042 | Submission Time | `requested_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Time when the document was submitted to the review/approval process | `2026-08-31T15:00:00Z` |
-| 1043 | Workflow Status | `workflow_status` | `varchar(20)` | N | N | - | Y | `'IN_PROGRESS'` | N | N | N | Y | Overall workflow status. IN_PROGRESS, APPROVED, REJECTED, CANCELLED. The instance is created as IN_PROGRESS at submission time and has no DRAFT (being drafted) state | `IN_PROGRESS` |
-| 1044 | Current Step Order | `current_step_order` | `integer` | N | N | - | Y | - | N | N | N | Y | Order of the review/approval step currently being processed. On submission, the step_order of the first non-deleted step is stored; it is not fixed to 1 | `1` |
-| 1045 | Completed At | `completed_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Time when the workflow ended through final approval, rejection or cancellation | `2026-08-31T17:00:00Z` |
-| 1046 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record creation time (UTC) | `2026-08-31T15:00:00Z` |
-| 1047 | Created By ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Creator of the workflow record | `00000000-0000-0000-0000-000000000001` |
-| 1048 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record last update time (UTC) | `2026-08-31T16:00:00Z` |
-| 1049 | Updated By ID | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Last updater of the workflow record | `00000000-0000-0000-0000-000000000001` |
-| 1050 | Deleted At | `deleted_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Soft-deletion time | `2026-09-01T00:00:00Z` |
-| 1051 | Project ID | `project_id` | `uuid` | N | Y | `validation_project.project_id` | N | - | N | Y | N | Y | Required if the approval workflow is for project work. NULL for non-project approval workflows such as inventory | `00000000-0000-0000-0000-000000000001` |
-| 1052 | Approval Scope | `approval_scope` | `varchar(30)` | N | N | - | Y | - | N | N | N | Y | ITEM/PROTOCOL/RESULT/DOCUMENT/INVENTORY/CLOSURE/DISPOSAL/DEVIATION_ACTION/DEVIATION_COMPLETION/DEVIATION_CLOSE | `DOCUMENT` |
-| 1053 | Applied Approval Route Config ID | `workflow_config_id` | `uuid` | N | Y | `project_workflow_config.config_id` | N | - | N | Y | N | Y | Project approval route configuration used at submission. NULL for cases such as the inventory's own route | `00000000-0000-0000-0000-000000000001` |
+| 1038 | Workflow Instance ID | `workflow_instance_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of the per-document review/approval workflow | `00000000-0000-0000-0000-000000000001` |
+| 1039 | Target Table Name | `target_table_name` | `varchar(100)` | N | N | - | Y | - | N | N | N | Y | Name of the table subject to review/approval. Only the tables allowed for each approval_scope (see the table in the business rules) are permitted. | `fds_spec` |
+| 1040 | Target Record ID | `target_record_id` | `uuid` | N | N | - | Y | - | N | N | N | Y | PK of the target table row. As a polymorphic reference it is not an actual FK; the target's existence, project and version are validated together. | `00000000-0000-0000-0000-000000000001` |
+| 1041 | Target Document Version | `target_version` | `varchar(100)` | N | N | - | Y | - | N | N | N | Y | Display version or revision number of the approval target. For inventory it corresponds to system_asset.revision_number, and for a closure request to CLOSE-{request_version} | `v1.0` |
+| 1042 | Submitter ID | `requested_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | User who submitted the document to the review/approval process | `00000000-0000-0000-0000-000000000001` |
+| 1043 | Submission Time | `requested_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Time when the document was submitted to the review/approval process | `2026-08-31T15:00:00Z` |
+| 1044 | Workflow Status | `workflow_status` | `varchar(20)` | N | N | - | Y | `'IN_PROGRESS'` | N | N | N | Y | Overall workflow status. IN_PROGRESS, APPROVED, REJECTED, CANCELLED. The instance is created as IN_PROGRESS at submission time and has no DRAFT (being drafted) state | `IN_PROGRESS` |
+| 1045 | Current Step Order | `current_step_order` | `integer` | N | N | - | Y | - | N | N | N | Y | Order of the review/approval step currently being processed. On submission, the step_order of the first non-deleted step is stored; it is not fixed to 1 | `1` |
+| 1046 | Completed At | `completed_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Time when the workflow ended through final approval, rejection or cancellation | `2026-08-31T17:00:00Z` |
+| 1047 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record creation time (UTC) | `2026-08-31T15:00:00Z` |
+| 1048 | Created By ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Creator of the workflow record | `00000000-0000-0000-0000-000000000001` |
+| 1049 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record last update time (UTC) | `2026-08-31T16:00:00Z` |
+| 1050 | Updated By ID | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Last updater of the workflow record | `00000000-0000-0000-0000-000000000001` |
+| 1051 | Deleted At | `deleted_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Soft-deletion time | `2026-09-01T00:00:00Z` |
+| 1052 | Project ID | `project_id` | `uuid` | N | Y | `validation_project.project_id` | N | - | N | Y | N | Y | Required if the approval workflow is for project work. NULL for non-project approval workflows such as inventory | `00000000-0000-0000-0000-000000000001` |
+| 1053 | Approval Scope | `approval_scope` | `varchar(30)` | N | N | - | Y | - | N | N | N | Y | ITEM/PROTOCOL/RESULT/DOCUMENT/INVENTORY/CLOSURE/DISPOSAL/DEVIATION_ACTION/DEVIATION_COMPLETION/DEVIATION_CLOSE | `DOCUMENT` |
+| 1054 | Applied Approval Route Config ID | `workflow_config_id` | `uuid` | N | Y | `project_workflow_config.config_id` | N | - | N | Y | N | Y | Project approval route configuration used at submission. NULL for cases such as the inventory's own route | `00000000-0000-0000-0000-000000000001` |
 
 #### Constraints
 
@@ -4018,20 +4020,20 @@ DEVIATION_ACTION targets the PK of deviation_action_round and ACTION-{round_numb
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 1054 | Workflow Step ID | `workflow_step_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of the workflow review/approval step. Duplicate (workflow_instance_id, step_order) values are not allowed among rows where deleted_at IS NULL. | `00000000-0000-0000-0000-000000000001` |
-| 1055 | Workflow Instance ID | `workflow_instance_id` | `uuid` | N | Y | `workflow_instance.workflow_instance_id` | Y | - | N | Y | N | Y | Identifier of the workflow to which the step belongs | `00000000-0000-0000-0000-000000000001` |
-| 1056 | Step Order | `step_order` | `integer` | N | N | - | Y | - | N | Y | N | Y | Review/approval processing order within the same workflow | `1` |
-| 1057 | Step Type | `step_type` | `varchar(20)` | N | N | - | Y | - | N | N | N | Y | Processing step type. REVIEW or APPROVE. SUBMIT/CANCEL are not step types; they are recorded as the action_type of the action history | `REVIEW` |
-| 1058 | Step Name | `step_name` | `varchar(100)` | N | N | - | Y | - | N | N | N | Y | Review/approval step name displayed on screen | `Quality review` |
-| 1059 | Execution Mode | `execution_mode` | `varchar(20)` | N | N | - | Y | `'SERIAL'` | N | N | N | Y | SERIAL=serial, PARALLEL=parallel. Processing order of multiple assignees in the same step | `SERIAL` |
-| 1060 | Step Status | `step_status` | `varchar(20)` | N | N | - | Y | `'PENDING'` | N | Y | N | Y | Step status. PENDING, IN_PROGRESS, APPROVED, REJECTED, SKIPPED | `PENDING` |
-| 1061 | Due Date | `due_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Scheduled deadline for review/approval processing of this step | `2026-09-02T18:00:00Z` |
-| 1062 | Completion Time | `completed_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Time when the step was completed by approval, rejection, etc. | `2026-09-01T10:00:00Z` |
-| 1063 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record creation time (UTC) | `2026-08-31T15:00:00Z` |
-| 1064 | Created By ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Creator of the workflow step | `00000000-0000-0000-0000-000000000001` |
-| 1065 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record last update time (UTC) | `2026-08-31T16:00:00Z` |
-| 1066 | Updated By ID | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Last updater of the workflow step | `00000000-0000-0000-0000-000000000001` |
-| 1067 | Deleted At | `deleted_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Soft-deletion time | `2026-09-01T00:00:00Z` |
+| 1055 | Workflow Step ID | `workflow_step_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of the workflow review/approval step. Duplicate (workflow_instance_id, step_order) values are not allowed among rows where deleted_at IS NULL. | `00000000-0000-0000-0000-000000000001` |
+| 1056 | Workflow Instance ID | `workflow_instance_id` | `uuid` | N | Y | `workflow_instance.workflow_instance_id` | Y | - | N | Y | N | Y | Identifier of the workflow to which the step belongs | `00000000-0000-0000-0000-000000000001` |
+| 1057 | Step Order | `step_order` | `integer` | N | N | - | Y | - | N | Y | N | Y | Review/approval processing order within the same workflow | `1` |
+| 1058 | Step Type | `step_type` | `varchar(20)` | N | N | - | Y | - | N | N | N | Y | Processing step type. REVIEW or APPROVE. SUBMIT/CANCEL are not step types; they are recorded as the action_type of the action history | `REVIEW` |
+| 1059 | Step Name | `step_name` | `varchar(100)` | N | N | - | Y | - | N | N | N | Y | Review/approval step name displayed on screen | `Quality review` |
+| 1060 | Execution Mode | `execution_mode` | `varchar(20)` | N | N | - | Y | `'SERIAL'` | N | N | N | Y | SERIAL=serial, PARALLEL=parallel. Processing order of multiple assignees in the same step | `SERIAL` |
+| 1061 | Step Status | `step_status` | `varchar(20)` | N | N | - | Y | `'PENDING'` | N | Y | N | Y | Step status. PENDING, IN_PROGRESS, APPROVED, REJECTED, SKIPPED | `PENDING` |
+| 1062 | Due Date | `due_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Scheduled deadline for review/approval processing of this step | `2026-09-02T18:00:00Z` |
+| 1063 | Completion Time | `completed_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Time when the step was completed by approval, rejection, etc. | `2026-09-01T10:00:00Z` |
+| 1064 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record creation time (UTC) | `2026-08-31T15:00:00Z` |
+| 1065 | Created By ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Creator of the workflow step | `00000000-0000-0000-0000-000000000001` |
+| 1066 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record last update time (UTC) | `2026-08-31T16:00:00Z` |
+| 1067 | Updated By ID | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Last updater of the workflow step | `00000000-0000-0000-0000-000000000001` |
+| 1068 | Deleted At | `deleted_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Soft-deletion time | `2026-09-01T00:00:00Z` |
 
 #### Constraints
 
@@ -4071,17 +4073,17 @@ Even for a parallel step, processing by all designated assignees must be complet
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 1068 | Assignment ID | `assignment_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of this row | `00000000-0000-0000-0000-000000000001` |
-| 1069 | Approval Step ID | `workflow_step_id` | `uuid` | N | Y | `workflow_step.workflow_step_id` | Y | - | N | Y | N | Y | References workflow_step.workflow_step_id | `00000000-0000-0000-0000-000000000001` |
-| 1070 | Primary Assignee ID | `assignee_id` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
-| 1071 | Substitute Assignee ID | `substitute_user_id` | `uuid` | N | Y | `app_user.user_id` | N | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
-| 1072 | Assignee Order | `assignee_order` | `integer` | N | N | - | Y | - | N | N | N | Y | Processing order in a serial step | `1` |
-| 1073 | Processing Status | `assignment_status` | `varchar(20)` | N | N | - | Y | `'PENDING'` | N | N | N | Y | PENDING/IN_PROGRESS/APPROVED/REJECTED/SKIPPED | `PENDING` |
-| 1074 | Completion Time | `completed_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Completion time value | `2026-09-01T00:00:00Z` |
-| 1075 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Creation time value | `2026-09-01T00:00:00Z` |
-| 1076 | Created By | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
-| 1077 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Update time value | `2026-09-01T00:00:00Z` |
-| 1078 | Updated By | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 1069 | Assignment ID | `assignment_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of this row | `00000000-0000-0000-0000-000000000001` |
+| 1070 | Approval Step ID | `workflow_step_id` | `uuid` | N | Y | `workflow_step.workflow_step_id` | Y | - | N | Y | N | Y | References workflow_step.workflow_step_id | `00000000-0000-0000-0000-000000000001` |
+| 1071 | Primary Assignee ID | `assignee_id` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 1072 | Substitute Assignee ID | `substitute_user_id` | `uuid` | N | Y | `app_user.user_id` | N | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 1073 | Assignee Order | `assignee_order` | `integer` | N | N | - | Y | - | N | N | N | Y | Processing order in a serial step | `1` |
+| 1074 | Processing Status | `assignment_status` | `varchar(20)` | N | N | - | Y | `'PENDING'` | N | N | N | Y | PENDING/IN_PROGRESS/APPROVED/REJECTED/SKIPPED | `PENDING` |
+| 1075 | Completion Time | `completed_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Completion time value | `2026-09-01T00:00:00Z` |
+| 1076 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Creation time value | `2026-09-01T00:00:00Z` |
+| 1077 | Created By | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 1078 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Update time value | `2026-09-01T00:00:00Z` |
+| 1079 | Updated By | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
 
 #### Constraints
 
@@ -4121,16 +4123,16 @@ In serial mode, an assignment can be processed after the preceding assignment is
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 1079 | Approval Action ID | `approval_action_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of the review/approval action history record | `00000000-0000-0000-0000-000000000001` |
-| 1080 | Workflow Step ID | `workflow_step_id` | `uuid` | N | Y | `workflow_step.workflow_step_id` | Y | - | N | Y | N | Y | Workflow step to which the action history belongs. SUBMIT is linked to the first non-deleted step, CANCEL to the current step in progress (the first step if not yet started), and REVIEW/APPROVE/REJECT to the step actually processed. If there is no step to attribute it to, no history record is created. | `00000000-0000-0000-0000-000000000001` |
-| 1081 | Processing Assignment ID | `workflow_step_assignee_id` | `uuid` | N | Y | `workflow_step_assignee.assignment_id` | N | - | N | Y | N | Y | Assignment for REVIEW/APPROVE/REJECT actions. NULL for SUBMIT/CANCEL | `00000000-0000-0000-0000-000000000001` |
-| 1082 | Action Type | `action_type` | `varchar(20)` | N | N | - | Y | - | N | Y | N | Y | Type of action performed. SUBMIT, REVIEW, APPROVE, REJECT, CANCEL | `APPROVE` |
-| 1083 | Actor ID | `actor_id` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | User who actually performed the submission, review, approval, rejection or withdrawal | `00000000-0000-0000-0000-000000000001` |
-| 1084 | Action Comment | `action_comment` | `text` | N | N | - | N | - | N | N | N | Y | Comment entered during review/approval. For CANCEL, stores the cancellation reason and is required | `No issues found in review` |
-| 1085 | Rejection Reason | `rejection_reason` | `text` | N | N | - | N | - | N | N | N | Y | Rejection reason entered for a REJECT action. Required for REJECT | `Evidence files need to be supplemented` |
-| 1086 | Electronic Signature ID | `signature_id` | `uuid` | N | Y | `electronic_signature.signature_id` | Y | - | N | Y | N | Y | Electronic signature record linked to the action. Required for every action (rule_approval_action_3); signer_id must be the same as actor_id, and the target table, record and version must match the workflow target. For SUBMIT/REVIEW/APPROVE/REJECT/CANCEL, the signature action must be the same as action_type. | `00000000-0000-0000-0000-000000000001` |
-| 1087 | Action Time | `acted_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | Y | N | Y | Time when the submission, review, approval, rejection or withdrawal was actually processed | `2026-09-01T10:00:00Z` |
-| 1088 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record creation time (UTC) | `2026-09-01T10:00:00Z` |
+| 1080 | Approval Action ID | `approval_action_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of the review/approval action history record | `00000000-0000-0000-0000-000000000001` |
+| 1081 | Workflow Step ID | `workflow_step_id` | `uuid` | N | Y | `workflow_step.workflow_step_id` | Y | - | N | Y | N | Y | Workflow step to which the action history belongs. SUBMIT is linked to the first non-deleted step, CANCEL to the current step in progress (the first step if not yet started), and REVIEW/APPROVE/REJECT to the step actually processed. If there is no step to attribute it to, no history record is created. | `00000000-0000-0000-0000-000000000001` |
+| 1082 | Processing Assignment ID | `workflow_step_assignee_id` | `uuid` | N | Y | `workflow_step_assignee.assignment_id` | N | - | N | Y | N | Y | Assignment for REVIEW/APPROVE/REJECT actions. NULL for SUBMIT/CANCEL | `00000000-0000-0000-0000-000000000001` |
+| 1083 | Action Type | `action_type` | `varchar(20)` | N | N | - | Y | - | N | Y | N | Y | Type of action performed. SUBMIT, REVIEW, APPROVE, REJECT, CANCEL | `APPROVE` |
+| 1084 | Actor ID | `actor_id` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | User who actually performed the submission, review, approval, rejection or withdrawal | `00000000-0000-0000-0000-000000000001` |
+| 1085 | Action Comment | `action_comment` | `text` | N | N | - | N | - | N | N | N | Y | Comment entered during review/approval. For CANCEL, stores the cancellation reason and is required | `No issues found in review` |
+| 1086 | Rejection Reason | `rejection_reason` | `text` | N | N | - | N | - | N | N | N | Y | Rejection reason entered for a REJECT action. Required for REJECT | `Evidence files need to be supplemented` |
+| 1087 | Electronic Signature ID | `signature_id` | `uuid` | N | Y | `electronic_signature.signature_id` | Y | - | N | Y | N | Y | Electronic signature record linked to the action. Required for every action (rule_approval_action_3); signer_id must be the same as actor_id, and the target table, record and version must match the workflow target. For SUBMIT/REVIEW/APPROVE/REJECT/CANCEL, the signature action must be the same as action_type. | `00000000-0000-0000-0000-000000000001` |
+| 1088 | Action Time | `acted_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | Y | N | Y | Time when the submission, review, approval, rejection or withdrawal was actually processed | `2026-09-01T10:00:00Z` |
+| 1089 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Record creation time (UTC) | `2026-09-01T10:00:00Z` |
 
 #### Constraints
 
@@ -4174,18 +4176,18 @@ A rejection on the same assignment is not overwritten with an approval. On resub
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 1089 | Approval Route Config ID | `config_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of this row | `00000000-0000-0000-0000-000000000001` |
-| 1090 | Project ID | `project_id` | `uuid` | N | Y | `validation_project.project_id` | Y | - | N | Y | N | Y | References validation_project.project_id | `00000000-0000-0000-0000-000000000001` |
-| 1091 | Activity ID | `project_activity_id` | `uuid` | N | Y | `project_activity.project_activity_id` | N | - | N | Y | N | Y | Specified for a per-activity configuration. NULL for the project default configuration | `00000000-0000-0000-0000-000000000001` |
-| 1092 | Config Version | `config_version` | `integer` | N | N | - | Y | `1` | N | N | N | Y | Configuration version, incremented when it is changed after being applied | `1` |
-| 1093 | Route Definition | `route_definition` | `jsonb` | N | N | - | Y | - | N | N | N | Y | Author stage (author_stage), array of review stages (review_stages), array of approval stages (approval_stages). Each stage stores its order, SERIAL/PARALLEL and an array of primary/substitute assignees | - |
-| 1094 | Applied | `is_applied` | `boolean` | N | N | - | Y | `FALSE` | N | N | N | Y | Whether this configuration is currently applied. When a new configuration is applied, the previous row is switched to FALSE, and its earlier application signature, time and original content are preserved. | `FALSE` |
-| 1095 | Application Signature ID | `applied_signature_id` | `uuid` | N | Y | `electronic_signature.signature_id` | N | - | N | Y | N | Y | References electronic_signature.signature_id | `00000000-0000-0000-0000-000000000001` |
-| 1096 | Applied At | `applied_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Application time value | `2026-09-01T00:00:00Z` |
-| 1097 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Creation time value | `2026-09-01T00:00:00Z` |
-| 1098 | Created By | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
-| 1099 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Update time value | `2026-09-01T00:00:00Z` |
-| 1100 | Updated By | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 1090 | Approval Route Config ID | `config_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of this row | `00000000-0000-0000-0000-000000000001` |
+| 1091 | Project ID | `project_id` | `uuid` | N | Y | `validation_project.project_id` | Y | - | N | Y | N | Y | References validation_project.project_id | `00000000-0000-0000-0000-000000000001` |
+| 1092 | Activity ID | `project_activity_id` | `uuid` | N | Y | `project_activity.project_activity_id` | N | - | N | Y | N | Y | Specified for a per-activity configuration. NULL for the project default configuration | `00000000-0000-0000-0000-000000000001` |
+| 1093 | Config Version | `config_version` | `integer` | N | N | - | Y | `1` | N | N | N | Y | Configuration version, incremented when it is changed after being applied | `1` |
+| 1094 | Route Definition | `route_definition` | `jsonb` | N | N | - | Y | - | N | N | N | Y | Author stage (author_stage), array of review stages (review_stages), array of approval stages (approval_stages). Each stage stores its order, SERIAL/PARALLEL and an array of primary/substitute assignees | - |
+| 1095 | Applied | `is_applied` | `boolean` | N | N | - | Y | `FALSE` | N | N | N | Y | Whether this configuration is currently applied. When a new configuration is applied, the previous row is switched to FALSE, and its earlier application signature, time and original content are preserved. | `FALSE` |
+| 1096 | Application Signature ID | `applied_signature_id` | `uuid` | N | Y | `electronic_signature.signature_id` | N | - | N | Y | N | Y | References electronic_signature.signature_id | `00000000-0000-0000-0000-000000000001` |
+| 1097 | Applied At | `applied_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Application time value | `2026-09-01T00:00:00Z` |
+| 1098 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Creation time value | `2026-09-01T00:00:00Z` |
+| 1099 | Created By | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 1100 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Update time value | `2026-09-01T00:00:00Z` |
+| 1101 | Updated By | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
 
 #### Constraints
 
@@ -4233,19 +4235,19 @@ Switching the applied configuration is performed with the project locked. Cleari
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 1101 | Traceability Link ID | `traceability_link_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of a traceability link between URS, FDS, DDS, DQ, FRA, IQ, OQ and PQ items. For non-deleted data, duplicate (project_id, source_entity_type, source_entity_id, target_entity_type, target_entity_id, link_type) combinations are not allowed. | `00000000-0000-0000-0000-000000000001` |
-| 1102 | Project ID | `project_id` | `uuid` | N | Y | `validation_project.project_id` | Y | - | N | Y | N | Y | ID of the project to which the traceability link belongs | `00000000-0000-0000-0000-000000000001` |
-| 1103 | Source Entity Type | `source_entity_type` | `varchar(50)` | N | N | - | Y | - | N | Y | N | Y | Link target type: REQUIREMENT, FDS_SPEC, DDS_SPEC, DQ_ITEM, FRA_ITEM, IQ_ITEM, OQ_ITEM, PQ_ITEM. Links the PK of a specific revision row of each type. | `REQUIREMENT` |
-| 1104 | Source Entity ID | `source_entity_id` | `uuid` | N | N | - | Y | - | N | Y | N | Y | PK of a specific revision row in the table corresponding to the target type. A polymorphic reference, not a physical FK; it must not be replaced with a logical key or display number. | `00000000-0000-0000-0000-000000000001` |
-| 1105 | Target Entity Type | `target_entity_type` | `varchar(50)` | N | N | - | Y | - | N | Y | N | Y | Link target type: REQUIREMENT, FDS_SPEC, DDS_SPEC, DQ_ITEM, FRA_ITEM, IQ_ITEM, OQ_ITEM, PQ_ITEM. Links the PK of a specific revision row of each type. | `OQ_ITEM` |
-| 1106 | Target Entity ID | `target_entity_id` | `uuid` | N | N | - | Y | - | N | Y | N | Y | PK of a specific revision row in the table corresponding to the target type. A polymorphic reference, not a physical FK; it must not be replaced with a logical key or display number. | `00000000-0000-0000-0000-000000000001` |
-| 1107 | Link Type | `link_type` | `varchar(50)` | N | N | - | Y | - | N | Y | N | Y | IMPLEMENTED_BY, ASSESSED_BY, VERIFIED_BY, MITIGATED_BY | `VERIFIED_BY` |
-| 1108 | Link Rationale | `link_reason` | `text` | N | N | - | N | - | N | N | N | Y | Business rationale for linking the two deliverable items | `URS requirement verified by IQ test` |
-| 1109 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Traceability link creation time (UTC) | `2026-09-01T10:00:00Z` |
-| 1110 | Author ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | ID of the user who created the traceability link | `00000000-0000-0000-0000-000000000001` |
-| 1111 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Traceability link last update time (UTC) | `2026-09-01T10:00:00Z` |
-| 1112 | Updated By ID | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | ID of the user who last updated the traceability link | `00000000-0000-0000-0000-000000000001` |
-| 1113 | Deleted At | `deleted_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Traceability link soft-deletion time | `2026-09-02T10:00:00Z` |
+| 1102 | Traceability Link ID | `traceability_link_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of a traceability link between URS, FDS, DDS, DQ, FRA, IQ, OQ and PQ items. For non-deleted data, duplicate (project_id, source_entity_type, source_entity_id, target_entity_type, target_entity_id, link_type) combinations are not allowed. | `00000000-0000-0000-0000-000000000001` |
+| 1103 | Project ID | `project_id` | `uuid` | N | Y | `validation_project.project_id` | Y | - | N | Y | N | Y | ID of the project to which the traceability link belongs | `00000000-0000-0000-0000-000000000001` |
+| 1104 | Source Entity Type | `source_entity_type` | `varchar(50)` | N | N | - | Y | - | N | Y | N | Y | Link target type: REQUIREMENT, FDS_SPEC, DDS_SPEC, DQ_ITEM, FRA_ITEM, IQ_ITEM, OQ_ITEM, PQ_ITEM. Links the PK of a specific revision row of each type. | `REQUIREMENT` |
+| 1105 | Source Entity ID | `source_entity_id` | `uuid` | N | N | - | Y | - | N | Y | N | Y | PK of a specific revision row in the table corresponding to the target type. A polymorphic reference, not a physical FK; it must not be replaced with a logical key or display number. | `00000000-0000-0000-0000-000000000001` |
+| 1106 | Target Entity Type | `target_entity_type` | `varchar(50)` | N | N | - | Y | - | N | Y | N | Y | Link target type: REQUIREMENT, FDS_SPEC, DDS_SPEC, DQ_ITEM, FRA_ITEM, IQ_ITEM, OQ_ITEM, PQ_ITEM. Links the PK of a specific revision row of each type. | `OQ_ITEM` |
+| 1107 | Target Entity ID | `target_entity_id` | `uuid` | N | N | - | Y | - | N | Y | N | Y | PK of a specific revision row in the table corresponding to the target type. A polymorphic reference, not a physical FK; it must not be replaced with a logical key or display number. | `00000000-0000-0000-0000-000000000001` |
+| 1108 | Link Type | `link_type` | `varchar(50)` | N | N | - | Y | - | N | Y | N | Y | IMPLEMENTED_BY, ASSESSED_BY, VERIFIED_BY, MITIGATED_BY | `VERIFIED_BY` |
+| 1109 | Link Rationale | `link_reason` | `text` | N | N | - | N | - | N | N | N | Y | Business rationale for linking the two deliverable items | `URS requirement verified by IQ test` |
+| 1110 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Traceability link creation time (UTC) | `2026-09-01T10:00:00Z` |
+| 1111 | Author ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | ID of the user who created the traceability link | `00000000-0000-0000-0000-000000000001` |
+| 1112 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Traceability link last update time (UTC) | `2026-09-01T10:00:00Z` |
+| 1113 | Updated By ID | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | ID of the user who last updated the traceability link | `00000000-0000-0000-0000-000000000001` |
+| 1114 | Deleted At | `deleted_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Traceability link soft-deletion time | `2026-09-02T10:00:00Z` |
 
 #### Constraints
 
@@ -4289,33 +4291,33 @@ Coverage is aggregated based on whether URS items are linked to tests, and is di
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 1114 | Deviation ID | `deviation_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of the deviation | `00000000-0000-0000-0000-000000000001` |
-| 1115 | Project ID | `project_id` | `uuid` | N | Y | `validation_project.project_id` | Y | - | N | Y | N | Y | Validation project in which the deviation occurred | `00000000-0000-0000-0000-000000000001` |
-| 1116 | Originating Entity Type | `source_entity_type` | `varchar(50)` | N | N | - | Y | - | N | Y | N | Y | Type of the original execution that failed: IQ_EXECUTION, OQ_EXECUTION, PQ_EXECUTION. | `OQ_EXECUTION` |
-| 1117 | Originating Entity ID | `source_entity_id` | `uuid` | N | N | - | Y | - | N | Y | N | Y | execution_id in the corresponding execution table. A polymorphic reference pointing to a specific attempt or corrected result; not a physical FK. | `00000000-0000-0000-0000-000000000001` |
-| 1118 | Deviation Number | `deviation_no` | `varchar(50)` | N | N | - | Y | - | N | Y | N | Y | Deviation management number within the project. Issued per stage in the format {stage}-DEV-{sequence} (e.g. IQ-DEV-001) | `IQ-DEV-001` |
-| 1119 | Deviation Title | `title` | `varchar(200)` | N | N | - | N | - | N | N | N | Y | Report display title built from the test item name and the deviation number. Not a separately required input. | `Expected result mismatch` |
-| 1120 | Deviation Reason | `description` | `text` | N | N | - | Y | - | N | N | N | Y | Display summary of the deviation reason from the current action revision. The original failure reason is retrieved from the execution record of source_entity_id. | `Mismatch between expected and actual results during OQ execution` |
-| 1121 | Deviation Status | `deviation_status` | `varchar(30)` | N | N | - | Y | `'ACTION_PENDING'` | N | Y | N | Y | ACTION_PENDING (awaiting reason/action approval), RERUN_ALLOWED (re-execution allowed), COMPLETION_PENDING (awaiting completion report), CLOSED (closed). | `ACTION_PENDING` |
-| 1122 | Approved At | `approved_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Final signature time of the completion report approval or of the closure processing for which a reason was entered. | `2026-09-03T17:00:00Z` |
-| 1123 | Approver ID | `approved_by` | `uuid` | N | Y | `app_user.user_id` | N | - | N | Y | N | Y | User who gave the final signature for the completion report approval or the closure processing. | `00000000-0000-0000-0000-000000000001` |
-| 1124 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Deviation creation time (UTC) | `2026-09-01T10:00:00Z` |
-| 1125 | Created By ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | User who registered the deviation | `00000000-0000-0000-0000-000000000001` |
-| 1126 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Deviation last update time (UTC) | `2026-09-01T10:00:00Z` |
-| 1127 | Updated By ID | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | User who last updated the deviation | `00000000-0000-0000-0000-000000000001` |
-| 1128 | Deleted At | `deleted_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Deviation soft-deletion time | `2026-09-02T10:00:00Z` |
-| 1129 | Immediate Action | `immediate_action` | `text` | N | N | - | Y | - | N | N | N | Y | Display summary of the immediate action from the current action revision. The approved original content of each round is preserved in deviation_action_round. | - |
-| 1130 | Reason/Action Approval Status | `action_approval_status` | `varchar(20)` | N | N | - | Y | `'DRAFT'` | N | N | N | Y | Summary of the approval status of the current action revision. DRAFT / REVIEW / APPROVAL / APPROVED / REJECTED / CANCELLED. Not edited independently. | `DRAFT` |
-| 1131 | Reason/Action Approval Workflow | `action_workflow_id` | `uuid` | N | Y | `workflow_instance.workflow_instance_id` | N | - | N | Y | N | Y | Current approval procedure synchronized from the workflow_instance_id of current_action_round_id. Previous rounds are retrieved from deviation_action_round; this column is not edited independently. | `00000000-0000-0000-0000-000000000001` |
-| 1132 | Reason/Action Final Signature | `action_signature_id` | `uuid` | N | Y | `electronic_signature.signature_id` | N | - | N | Y | N | Y | Final approval signature synchronized from the signature_id of the current action round. Past signatures are preserved per round. | `00000000-0000-0000-0000-000000000001` |
-| 1133 | Latest Re-execution ID | `rerun_execution_id` | `uuid` | N | N | - | N | - | N | N | N | Y | PK of the valid result revision of the latest re-execution. Must belong to the same logical test and attempt_no as the round's initial re-execution. If the initial execution row of the re-execution is aborted (ABORTED), the link is released; if a result correction is finalized as RECORDED, it is updated to the correction row, except after the deviation is closed (CLOSED). Cancelling a correction that is still being written has no effect. The table is identified by source_entity_type. | `00000000-0000-0000-0000-000000000001` |
-| 1134 | Corrective and Preventive Action | `corrective_action` | `text` | N | N | - | N | - | N | N | N | Y | Corrective and preventive action synchronized from the approved completion report revision (deviation_completion_revision). Authoring and editing are done in the revision table; not edited independently. | - |
-| 1135 | Completion Report | `completion_report` | `text` | N | N | - | N | - | N | N | N | Y | Completion report synchronized from the approved completion report revision. Authoring and editing are done in the revision table; not edited independently. | - |
-| 1136 | Completion Report Approval Signature | `completion_signature_id` | `uuid` | N | Y | `electronic_signature.signature_id` | N | - | N | Y | N | Y | Synchronized from the final approval signature (signature_id) of the approved completion report revision. | `00000000-0000-0000-0000-000000000001` |
-| 1137 | Closure Processing Reason | `closure_reason` | `text` | N | N | - | N | - | N | N | N | Y | Closure reason synchronized from the approved closure-without-re-execution revision (closure_kind=CLOSE). Authoring and editing are done in the revision table; not edited independently. | - |
-| 1138 | Closure Processing Signature | `closure_signature_id` | `uuid` | N | Y | `electronic_signature.signature_id` | N | - | N | Y | N | Y | Synchronized from the final approval signature of the approved closure-without-re-execution revision. Distinct from the completion report approval. | `00000000-0000-0000-0000-000000000001` |
-| 1139 | Current Deviation Action Revision | `current_action_round_id` | `uuid` | N | Y | `deviation_action_round.action_round_id` | N | - | N | Y | N | Y | Current original-content revision in the last action round of this deviation. Required at the end of the transaction that creates the initial failure and the first action draft | - |
-| 1140 | Current Closure Report Revision | `current_completion_revision_id` | `uuid` | N | Y | `deviation_completion_revision.completion_revision_id` | N | - | N | Y | N | Y | Current closure report revision of this deviation (is_current_revision=TRUE). NULL before a closure report is written | `00000000-0000-0000-0000-000000000001` |
+| 1115 | Deviation ID | `deviation_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of the deviation | `00000000-0000-0000-0000-000000000001` |
+| 1116 | Project ID | `project_id` | `uuid` | N | Y | `validation_project.project_id` | Y | - | N | Y | N | Y | Validation project in which the deviation occurred | `00000000-0000-0000-0000-000000000001` |
+| 1117 | Originating Entity Type | `source_entity_type` | `varchar(50)` | N | N | - | Y | - | N | Y | N | Y | Type of the original execution that failed: IQ_EXECUTION, OQ_EXECUTION, PQ_EXECUTION. | `OQ_EXECUTION` |
+| 1118 | Originating Entity ID | `source_entity_id` | `uuid` | N | N | - | Y | - | N | Y | N | Y | execution_id in the corresponding execution table. A polymorphic reference pointing to a specific attempt or corrected result; not a physical FK. | `00000000-0000-0000-0000-000000000001` |
+| 1119 | Deviation Number | `deviation_no` | `varchar(50)` | N | N | - | Y | - | N | Y | N | Y | Deviation management number within the project. Issued per stage in the format {stage}-DEV-{sequence} (e.g. IQ-DEV-001) | `IQ-DEV-001` |
+| 1120 | Deviation Title | `title` | `varchar(200)` | N | N | - | N | - | N | N | N | Y | Report display title built from the test item name and the deviation number. Not a separately required input. | `Expected result mismatch` |
+| 1121 | Deviation Reason | `description` | `text` | N | N | - | Y | - | N | N | N | Y | Display summary of the deviation reason from the current action revision. The original failure reason is retrieved from the execution record of source_entity_id. | `Mismatch between expected and actual results during OQ execution` |
+| 1122 | Deviation Status | `deviation_status` | `varchar(30)` | N | N | - | Y | `'ACTION_PENDING'` | N | Y | N | Y | ACTION_PENDING (awaiting reason/action approval), RERUN_ALLOWED (re-execution allowed), COMPLETION_PENDING (awaiting completion report), CLOSED (closed). | `ACTION_PENDING` |
+| 1123 | Approved At | `approved_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Final signature time of the completion report approval or of the closure processing for which a reason was entered. | `2026-09-03T17:00:00Z` |
+| 1124 | Approver ID | `approved_by` | `uuid` | N | Y | `app_user.user_id` | N | - | N | Y | N | Y | User who gave the final signature for the completion report approval or the closure processing. | `00000000-0000-0000-0000-000000000001` |
+| 1125 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Deviation creation time (UTC) | `2026-09-01T10:00:00Z` |
+| 1126 | Created By ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | User who registered the deviation | `00000000-0000-0000-0000-000000000001` |
+| 1127 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Deviation last update time (UTC) | `2026-09-01T10:00:00Z` |
+| 1128 | Updated By ID | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | User who last updated the deviation | `00000000-0000-0000-0000-000000000001` |
+| 1129 | Deleted At | `deleted_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Deviation soft-deletion time | `2026-09-02T10:00:00Z` |
+| 1130 | Immediate Action | `immediate_action` | `text` | N | N | - | Y | - | N | N | N | Y | Display summary of the immediate action from the current action revision. The approved original content of each round is preserved in deviation_action_round. | - |
+| 1131 | Reason/Action Approval Status | `action_approval_status` | `varchar(20)` | N | N | - | Y | `'DRAFT'` | N | N | N | Y | Summary of the approval status of the current action revision. DRAFT / REVIEW / APPROVAL / APPROVED / REJECTED / CANCELLED. Not edited independently. | `DRAFT` |
+| 1132 | Reason/Action Approval Workflow | `action_workflow_id` | `uuid` | N | Y | `workflow_instance.workflow_instance_id` | N | - | N | Y | N | Y | Current approval procedure synchronized from the workflow_instance_id of current_action_round_id. Previous rounds are retrieved from deviation_action_round; this column is not edited independently. | `00000000-0000-0000-0000-000000000001` |
+| 1133 | Reason/Action Final Signature | `action_signature_id` | `uuid` | N | Y | `electronic_signature.signature_id` | N | - | N | Y | N | Y | Final approval signature synchronized from the signature_id of the current action round. Past signatures are preserved per round. | `00000000-0000-0000-0000-000000000001` |
+| 1134 | Latest Re-execution ID | `rerun_execution_id` | `uuid` | N | N | - | N | - | N | N | N | Y | PK of the valid result revision of the latest re-execution. Must belong to the same logical test and attempt_no as the round's initial re-execution. If the initial execution row of the re-execution is aborted (ABORTED), the link is released; if a result correction is finalized as RECORDED, it is updated to the correction row, except after the deviation is closed (CLOSED). Cancelling a correction that is still being written has no effect. The table is identified by source_entity_type. | `00000000-0000-0000-0000-000000000001` |
+| 1135 | Corrective and Preventive Action | `corrective_action` | `text` | N | N | - | N | - | N | N | N | Y | Corrective and preventive action synchronized from the approved completion report revision (deviation_completion_revision). Authoring and editing are done in the revision table; not edited independently. | - |
+| 1136 | Completion Report | `completion_report` | `text` | N | N | - | N | - | N | N | N | Y | Completion report synchronized from the approved completion report revision. Authoring and editing are done in the revision table; not edited independently. | - |
+| 1137 | Completion Report Approval Signature | `completion_signature_id` | `uuid` | N | Y | `electronic_signature.signature_id` | N | - | N | Y | N | Y | Synchronized from the final approval signature (signature_id) of the approved completion report revision. | `00000000-0000-0000-0000-000000000001` |
+| 1138 | Closure Processing Reason | `closure_reason` | `text` | N | N | - | N | - | N | N | N | Y | Closure reason synchronized from the approved closure-without-re-execution revision (closure_kind=CLOSE). Authoring and editing are done in the revision table; not edited independently. | - |
+| 1139 | Closure Processing Signature | `closure_signature_id` | `uuid` | N | Y | `electronic_signature.signature_id` | N | - | N | Y | N | Y | Synchronized from the final approval signature of the approved closure-without-re-execution revision. Distinct from the completion report approval. | `00000000-0000-0000-0000-000000000001` |
+| 1140 | Current Deviation Action Revision | `current_action_round_id` | `uuid` | N | Y | `deviation_action_round.action_round_id` | N | - | N | Y | N | Y | Current original-content revision in the last action round of this deviation. Required at the end of the transaction that creates the initial failure and the first action draft | - |
+| 1141 | Current Closure Report Revision | `current_completion_revision_id` | `uuid` | N | Y | `deviation_completion_revision.completion_revision_id` | N | - | N | Y | N | Y | Current closure report revision of this deviation (is_current_revision=TRUE). NULL before a closure report is written | `00000000-0000-0000-0000-000000000001` |
 
 #### Constraints
 
@@ -4367,22 +4369,22 @@ The approval workflow and signature for the completion report and the closure wi
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 1141 | Deviation Action Revision ID | `action_round_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Identifier of a specific original-content revision written within one action round | - |
-| 1142 | Deviation ID | `deviation_id` | `uuid` | N | Y | `deviation.deviation_id` | Y | - | N | Y | N | Y | Source deviation | - |
-| 1143 | Action Round | `round_number` | `integer` | N | N | - | Y | - | N | N | N | Y | 1 for the initial failure. If the re-execution after approval fails, the next round is created. | `1` |
-| 1144 | Original-Content Revision within Round | `revision_number` | `integer` | N | N | - | Y | `1` | N | N | N | Y | Incremented when the content is edited and resubmitted after rejection for the same failure. | `1` |
-| 1145 | Is Current Revision in Round | `is_current_revision` | `boolean` | N | N | - | Y | `TRUE` | N | N | N | Y | Only one current authored revision exists per deviation and action round | - |
-| 1146 | Failed Execution ID of the Round | `failed_execution_id` | `uuid` | N | N | - | Y | - | N | N | N | Y | Execution PK corresponding to deviation.source_entity_type. For the first round, the initial failure; for later rounds, the failed re-execution of the previous round. A polymorphic reference, not a physical FK | - |
-| 1147 | Deviation Reason per Round | `description` | `text` | N | N | - | Y | - | N | N | N | Y | Original reason content subject to approval for that failure | - |
-| 1148 | Immediate Action per Round | `immediate_action` | `text` | N | N | - | Y | - | N | N | N | Y | Original content of the action taken for that failure | - |
-| 1149 | Action Approval Status | `approval_status` | `varchar(20)` | N | N | - | Y | `'DRAFT'` | N | N | N | Y | DRAFT / REVIEW / APPROVAL / APPROVED / REJECTED / CANCELLED. REJECTED and CANCELLED are terminal states of this original-content revision | - |
-| 1150 | Action Approval Procedure | `workflow_instance_id` | `uuid` | N | Y | `workflow_instance.workflow_instance_id` | N | - | N | Y | N | Y | DEVIATION_ACTION approval workflow targeting this action_round_id and ACTION-{round_number}-{revision_number} | - |
-| 1151 | Action Final Approval Signature | `signature_id` | `uuid` | N | Y | `electronic_signature.signature_id` | N | - | N | Y | N | Y | Final approval signature of the corresponding original action content revision | - |
-| 1152 | Re-execution ID Permitted by Approval | `rerun_execution_id` | `uuid` | N | N | - | N | - | N | N | N | Y | PK of the re-execution started under this approval. The table is identified by source_entity_type. NULL when closed without re-execution, or when the link was released because the re-execution was aborted (ABORTED) | - |
-| 1153 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Original-content revision creation time | - |
-| 1154 | Author | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Author of the original action content | - |
-| 1155 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Time of draft editing or management status change | - |
-| 1156 | Updated By | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Processing user | - |
+| 1142 | Deviation Action Revision ID | `action_round_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Identifier of a specific original-content revision written within one action round | - |
+| 1143 | Deviation ID | `deviation_id` | `uuid` | N | Y | `deviation.deviation_id` | Y | - | N | Y | N | Y | Source deviation | - |
+| 1144 | Action Round | `round_number` | `integer` | N | N | - | Y | - | N | N | N | Y | 1 for the initial failure. If the re-execution after approval fails, the next round is created. | `1` |
+| 1145 | Original-Content Revision within Round | `revision_number` | `integer` | N | N | - | Y | `1` | N | N | N | Y | Incremented when the content is edited and resubmitted after rejection for the same failure. | `1` |
+| 1146 | Is Current Revision in Round | `is_current_revision` | `boolean` | N | N | - | Y | `TRUE` | N | N | N | Y | Only one current authored revision exists per deviation and action round | - |
+| 1147 | Failed Execution ID of the Round | `failed_execution_id` | `uuid` | N | N | - | Y | - | N | N | N | Y | Execution PK corresponding to deviation.source_entity_type. For the first round, the initial failure; for later rounds, the failed re-execution of the previous round. A polymorphic reference, not a physical FK | - |
+| 1148 | Deviation Reason per Round | `description` | `text` | N | N | - | Y | - | N | N | N | Y | Original reason content subject to approval for that failure | - |
+| 1149 | Immediate Action per Round | `immediate_action` | `text` | N | N | - | Y | - | N | N | N | Y | Original content of the action taken for that failure | - |
+| 1150 | Action Approval Status | `approval_status` | `varchar(20)` | N | N | - | Y | `'DRAFT'` | N | N | N | Y | DRAFT / REVIEW / APPROVAL / APPROVED / REJECTED / CANCELLED. REJECTED and CANCELLED are terminal states of this original-content revision | - |
+| 1151 | Action Approval Procedure | `workflow_instance_id` | `uuid` | N | Y | `workflow_instance.workflow_instance_id` | N | - | N | Y | N | Y | DEVIATION_ACTION approval workflow targeting this action_round_id and ACTION-{round_number}-{revision_number} | - |
+| 1152 | Action Final Approval Signature | `signature_id` | `uuid` | N | Y | `electronic_signature.signature_id` | N | - | N | Y | N | Y | Final approval signature of the corresponding original action content revision | - |
+| 1153 | Re-execution ID Permitted by Approval | `rerun_execution_id` | `uuid` | N | N | - | N | - | N | N | N | Y | PK of the re-execution started under this approval. The table is identified by source_entity_type. NULL when closed without re-execution, or when the link was released because the re-execution was aborted (ABORTED) | - |
+| 1154 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Original-content revision creation time | - |
+| 1155 | Author | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Author of the original action content | - |
+| 1156 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Time of draft editing or management status change | - |
+| 1157 | Updated By | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Processing user | - |
 
 #### Constraints
 
@@ -4429,24 +4431,24 @@ Re-execution creation locks the deviation and the approved round, checks deviati
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 1157 | Closure Report Revision ID | `completion_revision_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Identifier of a specific original-content revision of the closure report | `00000000-0000-0000-0000-000000000001` |
-| 1158 | Deviation ID | `deviation_id` | `uuid` | N | Y | `deviation.deviation_id` | Y | - | N | Y | N | Y | Deviation to be closed | `00000000-0000-0000-0000-000000000001` |
-| 1159 | Closure Kind | `closure_kind` | `varchar(20)` | N | N | - | Y | - | N | Y | N | Y | COMPLETION=completion report after successful re-execution, CLOSE=closure without re-execution | `COMPLETION` |
-| 1160 | Revision Number | `revision_number` | `integer` | N | N | - | Y | `1` | N | N | N | Y | Increments from 1 per deviation. Editing after rejection or cancellation creates a new row with the next number | `1` |
-| 1161 | Is Current Revision | `is_current_revision` | `boolean` | N | N | - | Y | `TRUE` | N | Y | N | Y | Whether this is the current closure report revision of the same deviation | `TRUE` |
-| 1162 | Basis Action Round | `action_round_id` | `uuid` | N | Y | `deviation_action_round.action_round_id` | Y | - | N | Y | N | Y | Current action round at the time of authoring (deviation.current_action_round_id) | `00000000-0000-0000-0000-000000000001` |
-| 1163 | Basis Re-execution Result ID | `rerun_execution_id` | `uuid` | N | N | - | N | - | N | Y | N | Y | PK of the valid re-execution result revision that is the basis for COMPLETION. A polymorphic reference whose table is identified by deviation.source_entity_type; not a physical FK. NULL for CLOSE | `00000000-0000-0000-0000-000000000001` |
-| 1164 | Corrective and Preventive Action | `corrective_action` | `text` | N | N | - | N | - | N | N | N | Y | Original corrective and preventive action content for COMPLETION. Required on submission | `Inspected 3 units of the same equipment model; added an alarm threshold item to the installation checklist` |
-| 1165 | Completion Report | `completion_report` | `text` | N | N | - | N | - | N | N | N | Y | Original completion report content for COMPLETION. Required on submission | `Alarm threshold setting error. Corrected to 8 degrees and retest passed` |
-| 1166 | Closure Reason | `closure_reason` | `text` | N | N | - | N | - | N | N | N | Y | Original content of the reason for closing without re-execution, for CLOSE. Required on submission | - |
-| 1167 | Revision Reason | `revision_reason` | `text` | N | N | - | N | - | N | N | N | Y | Reason for rewriting after rejection or cancellation. Required if revision_number ≥ 2 | `Incorporated QA rejection comments` |
-| 1168 | Approval Status | `approval_status` | `varchar(20)` | N | N | - | Y | `'DRAFT'` | N | Y | N | Y | DRAFT / REVIEW / APPROVAL / APPROVED / REJECTED / CANCELLED. REJECTED and CANCELLED are terminal states of this revision | `DRAFT` |
-| 1169 | Approval Workflow ID | `workflow_instance_id` | `uuid` | N | Y | `workflow_instance.workflow_instance_id` | N | - | N | Y | N | Y | DEVIATION_COMPLETION or DEVIATION_CLOSE approval workflow targeting this revision | `00000000-0000-0000-0000-000000000001` |
-| 1170 | Final Approval Signature ID | `signature_id` | `uuid` | N | Y | `electronic_signature.signature_id` | N | - | N | Y | N | Y | Final approval electronic signature of this revision | `00000000-0000-0000-0000-000000000001` |
-| 1171 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Original-content revision creation time | `2026-09-03T10:00:00Z` |
-| 1172 | Author | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Closure report author | `00000000-0000-0000-0000-000000000001` |
-| 1173 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Time of draft editing or management status change | `2026-09-03T10:00:00Z` |
-| 1174 | Updated By | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Processing user | `00000000-0000-0000-0000-000000000001` |
+| 1158 | Closure Report Revision ID | `completion_revision_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Identifier of a specific original-content revision of the closure report | `00000000-0000-0000-0000-000000000001` |
+| 1159 | Deviation ID | `deviation_id` | `uuid` | N | Y | `deviation.deviation_id` | Y | - | N | Y | N | Y | Deviation to be closed | `00000000-0000-0000-0000-000000000001` |
+| 1160 | Closure Kind | `closure_kind` | `varchar(20)` | N | N | - | Y | - | N | Y | N | Y | COMPLETION=completion report after successful re-execution, CLOSE=closure without re-execution | `COMPLETION` |
+| 1161 | Revision Number | `revision_number` | `integer` | N | N | - | Y | `1` | N | N | N | Y | Increments from 1 per deviation. Editing after rejection or cancellation creates a new row with the next number | `1` |
+| 1162 | Is Current Revision | `is_current_revision` | `boolean` | N | N | - | Y | `TRUE` | N | Y | N | Y | Whether this is the current closure report revision of the same deviation | `TRUE` |
+| 1163 | Basis Action Round | `action_round_id` | `uuid` | N | Y | `deviation_action_round.action_round_id` | Y | - | N | Y | N | Y | Current action round at the time of authoring (deviation.current_action_round_id) | `00000000-0000-0000-0000-000000000001` |
+| 1164 | Basis Re-execution Result ID | `rerun_execution_id` | `uuid` | N | N | - | N | - | N | Y | N | Y | PK of the valid re-execution result revision that is the basis for COMPLETION. A polymorphic reference whose table is identified by deviation.source_entity_type; not a physical FK. NULL for CLOSE | `00000000-0000-0000-0000-000000000001` |
+| 1165 | Corrective and Preventive Action | `corrective_action` | `text` | N | N | - | N | - | N | N | N | Y | Original corrective and preventive action content for COMPLETION. Required on submission | `Inspected 3 units of the same equipment model; added an alarm threshold item to the installation checklist` |
+| 1166 | Completion Report | `completion_report` | `text` | N | N | - | N | - | N | N | N | Y | Original completion report content for COMPLETION. Required on submission | `Alarm threshold setting error. Corrected to 8 degrees and retest passed` |
+| 1167 | Closure Reason | `closure_reason` | `text` | N | N | - | N | - | N | N | N | Y | Original content of the reason for closing without re-execution, for CLOSE. Required on submission | - |
+| 1168 | Revision Reason | `revision_reason` | `text` | N | N | - | N | - | N | N | N | Y | Reason for rewriting after rejection or cancellation. Required if revision_number ≥ 2 | `Incorporated QA rejection comments` |
+| 1169 | Approval Status | `approval_status` | `varchar(20)` | N | N | - | Y | `'DRAFT'` | N | Y | N | Y | DRAFT / REVIEW / APPROVAL / APPROVED / REJECTED / CANCELLED. REJECTED and CANCELLED are terminal states of this revision | `DRAFT` |
+| 1170 | Approval Workflow ID | `workflow_instance_id` | `uuid` | N | Y | `workflow_instance.workflow_instance_id` | N | - | N | Y | N | Y | DEVIATION_COMPLETION or DEVIATION_CLOSE approval workflow targeting this revision | `00000000-0000-0000-0000-000000000001` |
+| 1171 | Final Approval Signature ID | `signature_id` | `uuid` | N | Y | `electronic_signature.signature_id` | N | - | N | Y | N | Y | Final approval electronic signature of this revision | `00000000-0000-0000-0000-000000000001` |
+| 1172 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Original-content revision creation time | `2026-09-03T10:00:00Z` |
+| 1173 | Author | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Closure report author | `00000000-0000-0000-0000-000000000001` |
+| 1174 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Time of draft editing or management status change | `2026-09-03T10:00:00Z` |
+| 1175 | Updated By | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Processing user | `00000000-0000-0000-0000-000000000001` |
 
 #### Constraints
 
@@ -4496,15 +4498,15 @@ The approval workflow and electronic signature target this table's completion_re
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 1175 | Document ID | `document_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of this row | `00000000-0000-0000-0000-000000000001` |
-| 1176 | Project ID | `project_id` | `uuid` | N | Y | `validation_project.project_id` | Y | - | N | Y | N | Y | References validation_project.project_id | `00000000-0000-0000-0000-000000000001` |
-| 1177 | Activity ID | `project_activity_id` | `uuid` | N | Y | `project_activity.project_activity_id` | Y | - | N | Y | N | Y | References project_activity.project_activity_id | `00000000-0000-0000-0000-000000000001` |
-| 1178 | Document Category | `document_type` | `varchar(30)` | N | N | - | Y | - | N | N | N | Y | STAGE_DELIVERABLE / RECORD / SUMMARY. IQ/OQ/PQ approve the plan (protocol) per test, and no separate protocol document is created | `RECORD` |
-| 1179 | Document Number | `document_number` | `varchar(100)` | N | N | - | N | - | N | N | N | Y | Document number on the deliverable screen. NULL allowed before approval. IQ/OQ/PQ result documents use the format {stage}-R-{sequence} (e.g. IQ-R-001) | `OQ-R-001` |
-| 1180 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Created At | `2026-09-01T00:00:00Z` |
-| 1181 | Created By | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
-| 1182 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Updated At | `2026-09-01T00:00:00Z` |
-| 1183 | Updated By | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 1176 | Document ID | `document_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of this row | `00000000-0000-0000-0000-000000000001` |
+| 1177 | Project ID | `project_id` | `uuid` | N | Y | `validation_project.project_id` | Y | - | N | Y | N | Y | References validation_project.project_id | `00000000-0000-0000-0000-000000000001` |
+| 1178 | Activity ID | `project_activity_id` | `uuid` | N | Y | `project_activity.project_activity_id` | Y | - | N | Y | N | Y | References project_activity.project_activity_id | `00000000-0000-0000-0000-000000000001` |
+| 1179 | Document Category | `document_type` | `varchar(30)` | N | N | - | Y | - | N | N | N | Y | STAGE_DELIVERABLE / RECORD / SUMMARY. IQ/OQ/PQ approve the plan (protocol) per test, and no separate protocol document is created | `RECORD` |
+| 1180 | Document Number | `document_number` | `varchar(100)` | N | N | - | N | - | N | N | N | Y | Document number on the deliverable screen. NULL allowed before approval. IQ/OQ/PQ result documents use the format {stage}-R-{sequence} (e.g. IQ-R-001) | `OQ-R-001` |
+| 1181 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Created At | `2026-09-01T00:00:00Z` |
+| 1182 | Created By | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 1183 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Updated At | `2026-09-01T00:00:00Z` |
+| 1184 | Updated By | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
 
 #### Constraints
 
@@ -4536,32 +4538,32 @@ The approval workflow and electronic signature target this table's completion_re
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 1184 | Document Revision ID | `document_revision_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of this row | `00000000-0000-0000-0000-000000000001` |
-| 1185 | Document ID | `document_id` | `uuid` | N | Y | `deliverable_document.document_id` | Y | - | N | Y | N | Y | References deliverable_document.document_id | `00000000-0000-0000-0000-000000000001` |
-| 1186 | Document Title | `title` | `varchar(255)` | N | N | - | Y | - | N | N | N | Y | Document Title | `Operational Qualification Result Report` |
-| 1187 | Document Display Version | `version` | `varchar(100)` | N | N | - | Y | - | N | N | N | Y | Document display version. Incremented only on final approval (revision rule in section 2) and unique only among approved revisions (uq_deliverable_revision_1_2) | `v1.0` |
-| 1188 | Revision Number | `revision_number` | `integer` | N | N | - | Y | - | N | N | N | Y | Revision Number | `1` |
-| 1189 | Revision Reason | `revision_reason` | `text` | N | N | - | N | - | N | N | N | Y | Revision Reason | `Test results incorporated` |
-| 1190 | Is Latest Working Version | `is_current_version` | `boolean` | N | N | - | Y | `TRUE` | N | N | N | Y | Is Latest Working Version | `TRUE` |
-| 1191 | Document Approval Status | `approval_status` | `varchar(20)` | N | N | - | Y | `'DRAFT'` | N | N | N | Y | DRAFT / REVIEW / APPROVAL / APPROVED / REJECTED / CANCELLED. Edits after REJECTED or CANCELLED are handled as a new document revision | `DRAFT` |
-| 1192 | Document Approval Workflow ID | `workflow_instance_id` | `uuid` | N | Y | `workflow_instance.workflow_instance_id` | N | - | N | Y | N | Y | References workflow_instance.workflow_instance_id | `00000000-0000-0000-0000-000000000001` |
-| 1193 | Basis Business Approval Version | `source_version` | `varchar(100)` | N | N | - | Y | - | N | N | N | Y | Version of the approved data on the screen. Distinct from the document's own version | `v1.0` |
-| 1194 | Basis Business Revision List | `source_refs` | `jsonb` | N | N | - | Y | - | N | N | N | Y | Array of [{table_name,record_id,version}]. Fixes the exact revisions of multiple business items and the approved execution attempts | `[{"table_name":"oq_execution","record_id":"00000000-0000-0000-0000-000000000001","version":"1-1"}]` |
-| 1195 | Approved Data Table | `approved_table_snapshot` | `jsonb` | N | N | - | Y | - | N | N | N | Y | Columns/rows of the approved data on the screen. {columns:string[],rows:string[][]} | `{"columns":["Item","Result"],"rows":[["OQ-001","Pass"]]}` |
-| 1196 | Part 11 Table | `part11_table_snapshot` | `jsonb` | N | N | - | N | - | N | N | N | Y | Part 11 question/answer/judgment table of the QIA deliverable. NULL for other activities | - |
-| 1197 | Revision History Table | `revision_table_snapshot` | `jsonb` | N | N | - | Y | - | N | N | N | Y | Revision history columns/rows as of authoring | `{"columns":["Version","Reason"],"rows":[["v1.0","Initial creation"]]}` |
-| 1198 | Re-approval Trigger Activity | `reapproval_source_stage` | `varchar(20)` | N | N | - | N | - | N | N | N | Y | Activity code when re-approval is required due to a change in an upstream activity. RTM excluded | `URS` |
-| 1199 | Re-approval Reason | `reapproval_reason` | `text` | N | N | - | N | - | N | N | N | Y | Re-approval Reason | `Content re-reviewed due to URS revision` |
-| 1200 | Approval Invalidated At | `invalidated_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Approval Invalidated At | `2026-09-01T00:00:00Z` |
-| 1201 | Final Approver ID | `approved_by` | `uuid` | N | Y | `app_user.user_id` | N | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
-| 1202 | Final Approved At | `approved_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Final Approved At | `2026-09-01T00:00:00Z` |
-| 1203 | PDF File ID | `file_id` | `uuid` | N | Y | `file_asset.file_id` | N | - | N | Y | N | Y | Linked when the generated PDF is stored | `00000000-0000-0000-0000-000000000001` |
-| 1204 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Created At | `2026-09-01T00:00:00Z` |
-| 1205 | Created By | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
-| 1206 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Updated At | `2026-09-01T00:00:00Z` |
-| 1207 | Updated By | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
-| 1208 | Document Validation Target Baseline | `system_baseline_id` | `uuid` | N | Y | `project_system_baseline.baseline_id` | N | - | N | Y | N | Y | Baseline of the same project fixed at document submission. Required on submission and approval. For previous executions, each execution's baseline is displayed alongside. | - |
-| 1209 | Original Evaluation Questions & Judgment Rules | `evaluation_definition_snapshot` | `jsonb` | N | N | - | N | - | N | N | N | Y | Array fixing, for each basis evaluation of a QIA/FRA document, the question/rule versions and their actual definitions, inputs and results. NULL for documents unrelated to evaluations | - |
+| 1185 | Document Revision ID | `document_revision_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of this row | `00000000-0000-0000-0000-000000000001` |
+| 1186 | Document ID | `document_id` | `uuid` | N | Y | `deliverable_document.document_id` | Y | - | N | Y | N | Y | References deliverable_document.document_id | `00000000-0000-0000-0000-000000000001` |
+| 1187 | Document Title | `title` | `varchar(255)` | N | N | - | Y | - | N | N | N | Y | Document Title | `Operational Qualification Result Report` |
+| 1188 | Document Display Version | `version` | `varchar(100)` | N | N | - | Y | - | N | N | N | Y | Document display version. Incremented only on final approval (revision rule in section 2) and unique only among approved revisions (uq_deliverable_revision_1_2) | `v1.0` |
+| 1189 | Revision Number | `revision_number` | `integer` | N | N | - | Y | - | N | N | N | Y | Revision Number | `1` |
+| 1190 | Revision Reason | `revision_reason` | `text` | N | N | - | N | - | N | N | N | Y | Revision Reason | `Test results incorporated` |
+| 1191 | Is Latest Working Version | `is_current_version` | `boolean` | N | N | - | Y | `TRUE` | N | N | N | Y | Is Latest Working Version | `TRUE` |
+| 1192 | Document Approval Status | `approval_status` | `varchar(20)` | N | N | - | Y | `'DRAFT'` | N | N | N | Y | DRAFT / REVIEW / APPROVAL / APPROVED / REJECTED / CANCELLED. Edits after REJECTED or CANCELLED are handled as a new document revision | `DRAFT` |
+| 1193 | Document Approval Workflow ID | `workflow_instance_id` | `uuid` | N | Y | `workflow_instance.workflow_instance_id` | N | - | N | Y | N | Y | References workflow_instance.workflow_instance_id | `00000000-0000-0000-0000-000000000001` |
+| 1194 | Basis Business Approval Version | `source_version` | `varchar(100)` | N | N | - | Y | - | N | N | N | Y | Version of the approved data on the screen. Distinct from the document's own version | `v1.0` |
+| 1195 | Basis Business Revision List | `source_refs` | `jsonb` | N | N | - | Y | - | N | N | N | Y | Array of [{table_name,record_id,version}]. Fixes the exact revisions of multiple business items and the approved execution attempts | `[{"table_name":"oq_execution","record_id":"00000000-0000-0000-0000-000000000001","version":"1-1"}]` |
+| 1196 | Approved Data Table | `approved_table_snapshot` | `jsonb` | N | N | - | Y | - | N | N | N | Y | Columns/rows of the approved data on the screen. {columns:string[],rows:string[][]} | `{"columns":["Item","Result"],"rows":[["OQ-001","Pass"]]}` |
+| 1197 | Part 11 Table | `part11_table_snapshot` | `jsonb` | N | N | - | N | - | N | N | N | Y | Part 11 question/answer/judgment table of the QIA deliverable. NULL for other activities | - |
+| 1198 | Revision History Table | `revision_table_snapshot` | `jsonb` | N | N | - | Y | - | N | N | N | Y | Revision history columns/rows as of authoring | `{"columns":["Version","Reason"],"rows":[["v1.0","Initial creation"]]}` |
+| 1199 | Re-approval Trigger Activity | `reapproval_source_stage` | `varchar(20)` | N | N | - | N | - | N | N | N | Y | Activity code when re-approval is required due to a change in an upstream activity. RTM excluded | `URS` |
+| 1200 | Re-approval Reason | `reapproval_reason` | `text` | N | N | - | N | - | N | N | N | Y | Re-approval Reason | `Content re-reviewed due to URS revision` |
+| 1201 | Approval Invalidated At | `invalidated_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Approval Invalidated At | `2026-09-01T00:00:00Z` |
+| 1202 | Final Approver ID | `approved_by` | `uuid` | N | Y | `app_user.user_id` | N | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 1203 | Final Approved At | `approved_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Final Approved At | `2026-09-01T00:00:00Z` |
+| 1204 | PDF File ID | `file_id` | `uuid` | N | Y | `file_asset.file_id` | N | - | N | Y | N | Y | Linked when the generated PDF is stored | `00000000-0000-0000-0000-000000000001` |
+| 1205 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Created At | `2026-09-01T00:00:00Z` |
+| 1206 | Created By | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 1207 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Updated At | `2026-09-01T00:00:00Z` |
+| 1208 | Updated By | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 1209 | Document Validation Target Baseline | `system_baseline_id` | `uuid` | N | Y | `project_system_baseline.baseline_id` | N | - | N | Y | N | Y | Baseline of the same project fixed at document submission. Required on submission and approval. For previous executions, each execution's baseline is displayed alongside. | - |
+| 1210 | Original Evaluation Questions & Judgment Rules | `evaluation_definition_snapshot` | `jsonb` | N | N | - | N | - | N | N | N | Y | Array fixing, for each basis evaluation of a QIA/FRA document, the question/rule versions and their actual definitions, inputs and results. NULL for documents unrelated to evaluations | - |
 
 #### Constraints
 
@@ -4607,19 +4609,19 @@ On document submission and approval, system_baseline_id is required, and for QIA
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 1210 | Section ID | `section_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of this row | `00000000-0000-0000-0000-000000000001` |
-| 1211 | Document Revision ID | `document_revision_id` | `uuid` | N | Y | `deliverable_revision.document_revision_id` | Y | - | N | Y | N | Y | References deliverable_revision.document_revision_id | `00000000-0000-0000-0000-000000000001` |
-| 1212 | Section Key | `section_key` | `varchar(100)` | N | N | - | Y | - | N | N | N | Y | Section Key | `purpose` |
-| 1213 | Section Title | `title` | `varchar(255)` | N | N | - | Y | - | N | N | N | Y | Section Title | `Purpose` |
-| 1214 | Body | `content` | `text` | N | N | - | Y | - | N | N | N | Y | Body | `Describes the purpose of this test.` |
-| 1215 | Translated Title | `translated_title` | `varchar(255)` | N | N | - | N | - | N | N | N | Y | English translation of the section title. Shown below the original in 'View English version'; NULL before translation | `Purpose` |
-| 1216 | Translated Body | `translated_content` | `text` | N | N | - | N | - | N | N | N | Y | English translation of the body. Filled by direct input or by applying an AI translation; re-applying overwrites the previous translation. The original (title, content) is not changed. The translation fields (translated_title, translated_content) are signed together with the original as one deliverable, so they are included in the signed payload (signed_payload); after approval, a translation is corrected in a new revision and approved again, like the original | `Describes the purpose of this test.` |
-| 1217 | Display Order | `sort_order` | `integer` | N | N | - | Y | - | N | N | N | Y | Display Order | `1` |
-| 1218 | Authoring Source | `source_type` | `varchar(20)` | N | N | - | Y | - | N | N | N | Y | MANUAL / AI / APPROVED / HISTORY / PART11 | `MANUAL` |
-| 1219 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Created At | `2026-09-01T00:00:00Z` |
-| 1220 | Created By | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
-| 1221 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Updated At | `2026-09-01T00:00:00Z` |
-| 1222 | Updated By | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 1211 | Section ID | `section_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of this row | `00000000-0000-0000-0000-000000000001` |
+| 1212 | Document Revision ID | `document_revision_id` | `uuid` | N | Y | `deliverable_revision.document_revision_id` | Y | - | N | Y | N | Y | References deliverable_revision.document_revision_id | `00000000-0000-0000-0000-000000000001` |
+| 1213 | Section Key | `section_key` | `varchar(100)` | N | N | - | Y | - | N | N | N | Y | Section Key | `purpose` |
+| 1214 | Section Title | `title` | `varchar(255)` | N | N | - | Y | - | N | N | N | Y | Section Title | `Purpose` |
+| 1215 | Body | `content` | `text` | N | N | - | Y | - | N | N | N | Y | Body | `Describes the purpose of this test.` |
+| 1216 | Translated Title | `translated_title` | `varchar(255)` | N | N | - | N | - | N | N | N | Y | English translation of the section title. Shown below the original in 'View English version'; NULL before translation | `Purpose` |
+| 1217 | Translated Body | `translated_content` | `text` | N | N | - | N | - | N | N | N | Y | English translation of the body. Filled by direct input or by applying an AI translation; re-applying overwrites the previous translation. The original (title, content) is not changed. The translation fields (translated_title, translated_content) are signed together with the original as one deliverable, so they are included in the signed payload (signed_payload); after approval, a translation is corrected in a new revision and approved again, like the original | `Describes the purpose of this test.` |
+| 1218 | Display Order | `sort_order` | `integer` | N | N | - | Y | - | N | N | N | Y | Display Order | `1` |
+| 1219 | Authoring Source | `source_type` | `varchar(20)` | N | N | - | Y | - | N | N | N | Y | MANUAL / AI / APPROVED / HISTORY / PART11 | `MANUAL` |
+| 1220 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Created At | `2026-09-01T00:00:00Z` |
+| 1221 | Created By | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 1222 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Updated At | `2026-09-01T00:00:00Z` |
+| 1223 | Updated By | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
 
 #### Constraints
 
@@ -4655,29 +4657,29 @@ On document submission and approval, system_baseline_id is required, and for QIA
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 1223 | Report Generation ID | `report_generation_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of the report generation job | `00000000-0000-0000-0000-000000000001` |
-| 1224 | Project ID | `project_id` | `uuid` | N | Y | `validation_project.project_id` | N | - | N | Y | N | Y | Linked for a project-level report; NULL allowed for system-wide or organization-level reports | `00000000-0000-0000-0000-000000000001` |
-| 1225 | Report Type | `report_type` | `varchar(50)` | N | N | - | Y | - | N | Y | N | Y | DELIVERABLE (deliverable or VP) / DEVIATION (deviation report) / AUDIT_TRAIL (audit export) | `AUDIT_TRAIL` |
-| 1226 | Report Name | `report_name` | `varchar(200)` | N | N | - | Y | - | N | N | N | Y | Name of the generated report displayed to users | `August 2026 Audit Trail Report` |
-| 1227 | Query Start Date/Time | `period_from` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Start date/time for querying the report's source data. NULL allowed for reports without a query period | `2026-08-01T00:00:00Z` |
-| 1228 | Query End Date/Time | `period_to` | `timestamptz` | N | N | - | N | - | N | N | N | Y | End date/time for querying the report's source data. Cannot be earlier than period_from | `2026-08-31T23:59:59Z` |
-| 1229 | Query Conditions | `report_parameters` | `jsonb` | N | N | - | N | - | N | N | Y | Y | Export filters selected on the screen, such as period, user, role and menu | `{"action_types":["CREATE","UPDATE"]}` |
-| 1230 | Output Format | `output_format` | `varchar(20)` | N | N | - | Y | `'PDF'` | N | Y | N | Y | Output format PDF | `PDF` |
-| 1231 | Generation Status | `generation_status` | `varchar(20)` | N | N | - | Y | `'PENDING'` | N | Y | N | Y | PENDING / PROCESSING / COMPLETED / FAILED / CANCELLED | `PENDING` |
-| 1232 | Requester ID | `requested_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | User who requested the PDF/export | `00000000-0000-0000-0000-000000000001` |
-| 1233 | Requested At | `requested_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | Y | N | Y | Time when the user requested the export | `2026-09-02T15:00:00Z` |
-| 1234 | Execution Start Time | `started_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Time when generation started | `2026-09-02T15:00:05Z` |
-| 1235 | Execution Completion Time | `completed_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Time when generation success or failure was finalized | `2026-09-02T15:01:30Z` |
-| 1236 | Result File ID | `result_file_id` | `uuid` | N | Y | `file_asset.file_id` | N | - | N | Y | N | Y | Linked when the result is stored as a file asset. May be NULL if only a download is performed | `00000000-0000-0000-0000-000000000001` |
-| 1237 | Error Code | `error_code` | `varchar(50)` | N | N | - | N | - | N | Y | N | Y | System error code classifying the cause of failure | `REPORT_FILE_CREATE_FAILED` |
-| 1238 | Error Message | `error_message` | `text` | N | N | - | N | - | N | N | N | Y | Details of the report generation failure. Sensitive information such as passwords and tokens is not stored | `Error occurred while saving the result file` |
-| 1239 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Report generation job record creation time (UTC) | `2026-09-02T15:00:00Z` |
-| 1240 | Created By ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | User who requested the export. For automatic/batch generation, the user_id of the SYSTEM account is stored | `00000000-0000-0000-0000-000000000001` |
-| 1241 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Report generation job last update time (UTC) | `2026-09-02T15:01:30Z` |
-| 1242 | Updated By ID | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | User who updated the export processing result. For automatic status updates, the user_id of the SYSTEM account is stored | `00000000-0000-0000-0000-000000000001` |
-| 1243 | Deliverable Revision ID | `document_revision_id` | `uuid` | N | Y | `deliverable_revision.document_revision_id` | N | - | N | Y | N | Y | References deliverable_revision.document_revision_id | `00000000-0000-0000-0000-000000000001` |
-| 1244 | VP Revision ID | `vp_id` | `uuid` | N | Y | `vp_plan.vp_id` | N | - | N | Y | N | Y | Target VP revision for a VP PDF. Not used together with document_revision_id (rule_report_generation_1) | `00000000-0000-0000-0000-000000000001` |
-| 1245 | Deviation ID | `deviation_id` | `uuid` | N | Y | `deviation.deviation_id` | N | - | N | Y | N | Y | Target deviation for a deviation report PDF. Not used together with document_revision_id or vp_id (rule_report_generation_1) | `00000000-0000-0000-0000-000000000001` |
+| 1224 | Report Generation ID | `report_generation_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of the report generation job | `00000000-0000-0000-0000-000000000001` |
+| 1225 | Project ID | `project_id` | `uuid` | N | Y | `validation_project.project_id` | N | - | N | Y | N | Y | Linked for a project-level report; NULL allowed for system-wide or organization-level reports | `00000000-0000-0000-0000-000000000001` |
+| 1226 | Report Type | `report_type` | `varchar(50)` | N | N | - | Y | - | N | Y | N | Y | DELIVERABLE (deliverable or VP) / DEVIATION (deviation report) / AUDIT_TRAIL (audit export) | `AUDIT_TRAIL` |
+| 1227 | Report Name | `report_name` | `varchar(200)` | N | N | - | Y | - | N | N | N | Y | Name of the generated report displayed to users | `August 2026 Audit Trail Report` |
+| 1228 | Query Start Date/Time | `period_from` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Start date/time for querying the report's source data. NULL allowed for reports without a query period | `2026-08-01T00:00:00Z` |
+| 1229 | Query End Date/Time | `period_to` | `timestamptz` | N | N | - | N | - | N | N | N | Y | End date/time for querying the report's source data. Cannot be earlier than period_from | `2026-08-31T23:59:59Z` |
+| 1230 | Query Conditions | `report_parameters` | `jsonb` | N | N | - | N | - | N | N | Y | Y | Export filters selected on the screen, such as period, user, role and menu | `{"action_types":["CREATE","UPDATE"]}` |
+| 1231 | Output Format | `output_format` | `varchar(20)` | N | N | - | Y | `'PDF'` | N | Y | N | Y | Output format PDF | `PDF` |
+| 1232 | Generation Status | `generation_status` | `varchar(20)` | N | N | - | Y | `'PENDING'` | N | Y | N | Y | PENDING / PROCESSING / COMPLETED / FAILED / CANCELLED | `PENDING` |
+| 1233 | Requester ID | `requested_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | User who requested the PDF/export | `00000000-0000-0000-0000-000000000001` |
+| 1234 | Requested At | `requested_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | Y | N | Y | Time when the user requested the export | `2026-09-02T15:00:00Z` |
+| 1235 | Execution Start Time | `started_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Time when generation started | `2026-09-02T15:00:05Z` |
+| 1236 | Execution Completion Time | `completed_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Time when generation success or failure was finalized | `2026-09-02T15:01:30Z` |
+| 1237 | Result File ID | `result_file_id` | `uuid` | N | Y | `file_asset.file_id` | N | - | N | Y | N | Y | Linked when the result is stored as a file asset. May be NULL if only a download is performed | `00000000-0000-0000-0000-000000000001` |
+| 1238 | Error Code | `error_code` | `varchar(50)` | N | N | - | N | - | N | Y | N | Y | System error code classifying the cause of failure | `REPORT_FILE_CREATE_FAILED` |
+| 1239 | Error Message | `error_message` | `text` | N | N | - | N | - | N | N | N | Y | Details of the report generation failure. Sensitive information such as passwords and tokens is not stored | `Error occurred while saving the result file` |
+| 1240 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Report generation job record creation time (UTC) | `2026-09-02T15:00:00Z` |
+| 1241 | Created By ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | User who requested the export. For automatic/batch generation, the user_id of the SYSTEM account is stored | `00000000-0000-0000-0000-000000000001` |
+| 1242 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Report generation job last update time (UTC) | `2026-09-02T15:01:30Z` |
+| 1243 | Updated By ID | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | User who updated the export processing result. For automatic status updates, the user_id of the SYSTEM account is stored | `00000000-0000-0000-0000-000000000001` |
+| 1244 | Deliverable Revision ID | `document_revision_id` | `uuid` | N | Y | `deliverable_revision.document_revision_id` | N | - | N | Y | N | Y | References deliverable_revision.document_revision_id | `00000000-0000-0000-0000-000000000001` |
+| 1245 | VP Revision ID | `vp_id` | `uuid` | N | Y | `vp_plan.vp_id` | N | - | N | Y | N | Y | Target VP revision for a VP PDF. Not used together with document_revision_id (rule_report_generation_1) | `00000000-0000-0000-0000-000000000001` |
+| 1246 | Deviation ID | `deviation_id` | `uuid` | N | Y | `deviation.deviation_id` | N | - | N | Y | N | Y | Target deviation for a deviation report PDF. Not used together with document_revision_id or vp_id (rule_report_generation_1) | `00000000-0000-0000-0000-000000000001` |
 
 #### Constraints
 
@@ -4716,26 +4718,26 @@ Body, sections, versions and document approval status are stored in deliverable_
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 1246 | AI Job ID | `ai_job_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | AI generation job identifier | `00000000-0000-0000-0000-000000000001` |
-| 1247 | Project ID | `project_id` | `uuid` | N | Y | `validation_project.project_id` | N | - | N | Y | N | Y | Project link | `00000000-0000-0000-0000-000000000001` |
-| 1248 | Job Type | `job_type` | `varchar(50)` | N | N | - | Y | - | N | Y | N | Y | ITEM_GENERATION=item generation, DOCUMENT_GENERATION=document generation, TRANSLATION=English translation of document sections, EVALUATION=automatic GxP evaluation of a QIA process | `ITEM_GENERATION` |
-| 1249 | Target Entity Type | `target_entity_type` | `varchar(50)` | N | N | - | Y | - | N | Y | N | Y | REQUIREMENT / FRA_ITEM / IQ_ITEM / OQ_ITEM / PQ_ITEM / DELIVERABLE_REVISION / VP_PLAN / QIA_PROCESS. VP_PLAN is the VP revision at request time (vp_plan.vp_id), and QIA_PROCESS is the QIA process to evaluate (qia_process.qia_process_id) | `IQ_ITEM` |
-| 1250 | Target Entity ID | `target_entity_id` | `uuid` | N | N | - | N | - | N | Y | N | Y | For an existing target, the PK of the corresponding revision. NULL allowed for previews that generate new items | `00000000-0000-0000-0000-000000000001` |
-| 1251 | AI Model Name | `model_name` | `varchar(100)` | N | N | - | N | - | N | Y | N | Y | Identifier of the model used for generation. Stored as a fixed version name that includes a date; an alias that points to the latest version is not stored. Recorded when confirmed; NULL is allowed when unconfirmed. | - |
-| 1252 | Prompt Version | `prompt_version` | `varchar(100)` | N | N | - | N | - | N | Y | N | Y | Version of the prompt template used by the AI service (an item of the WAS↔AI contract). Required when COMPLETED. A different prompt is not deployed under the same version name | `IQ_ITEM_v2` |
-| 1253 | Masked Raw Response | `masked_response` | `text` | N | N | - | N | - | N | N | Y | Y | The raw response returned by the AI service, kept per job in its masked state as is. The mapping table for unmasking is not stored, so it cannot be recreated later. Required when COMPLETED. Classified as sensitive because information not covered by the detection rules may remain. Which one is treated as the original in audits (this value or ai_result_item.content) is pending decision | - |
-| 1254 | Input Parameters | `input_parameters` | `jsonb` | N | N | - | Y | - | N | N | Y | Y | Screen inputs: purpose, scope, basis URS, number of items to generate, the sections of the document to generate or translate, or the process to evaluate | `{"purpose":"Access permission verification","scope":"Login","count":3}` |
-| 1255 | Generation Status | `generation_status` | `varchar(20)` | N | N | - | Y | `'PENDING'` | N | Y | N | Y | PENDING / PROCESSING / COMPLETED / FAILED / CANCELLED | `PENDING` |
-| 1256 | Requester ID | `requested_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | User who requested the generation. For automatic/batch requests, the user_id of the SYSTEM account is stored | `00000000-0000-0000-0000-000000000001` |
-| 1257 | Requested At | `requested_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | Y | N | Y | Time the request was received | `2026-09-02T00:00:00Z` |
-| 1258 | Execution Start Time | `started_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | AI processing start time | `2026-09-02T00:00:00Z` |
-| 1259 | Execution Completion Time | `completed_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | AI processing completion time | `2026-09-02T00:00:00Z` |
-| 1260 | Error Code | `error_code` | `varchar(50)` | N | N | - | N | - | N | Y | N | Y | Failure cause code | `LLM_TIMEOUT` |
-| 1261 | Error Message | `error_message` | `text` | N | N | - | N | - | N | N | N | Y | Detailed failure message | `Model response timeout` |
-| 1262 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Created At | `2026-09-02T00:00:00Z` |
-| 1263 | Created By ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Creating user. For automated/batch processing, the user_id of the SYSTEM account is stored | `00000000-0000-0000-0000-000000000001` |
-| 1264 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Updated At | `2026-09-02T00:00:00Z` |
-| 1265 | Updated By ID | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Updating user. For automated/batch processing, the user_id of the SYSTEM account is stored | `00000000-0000-0000-0000-000000000001` |
+| 1247 | AI Job ID | `ai_job_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | AI generation job identifier | `00000000-0000-0000-0000-000000000001` |
+| 1248 | Project ID | `project_id` | `uuid` | N | Y | `validation_project.project_id` | N | - | N | Y | N | Y | Project link | `00000000-0000-0000-0000-000000000001` |
+| 1249 | Job Type | `job_type` | `varchar(50)` | N | N | - | Y | - | N | Y | N | Y | ITEM_GENERATION=item generation, DOCUMENT_GENERATION=document generation, TRANSLATION=English translation of document sections, EVALUATION=automatic GxP evaluation of a QIA process | `ITEM_GENERATION` |
+| 1250 | Target Entity Type | `target_entity_type` | `varchar(50)` | N | N | - | Y | - | N | Y | N | Y | REQUIREMENT / FRA_ITEM / IQ_ITEM / OQ_ITEM / PQ_ITEM / DELIVERABLE_REVISION / VP_PLAN / QIA_PROCESS. VP_PLAN is the VP revision at request time (vp_plan.vp_id), and QIA_PROCESS is the QIA process to evaluate (qia_process.qia_process_id) | `IQ_ITEM` |
+| 1251 | Target Entity ID | `target_entity_id` | `uuid` | N | N | - | N | - | N | Y | N | Y | For an existing target, the PK of the corresponding revision. NULL allowed for previews that generate new items | `00000000-0000-0000-0000-000000000001` |
+| 1252 | AI Model Name | `model_name` | `varchar(100)` | N | N | - | N | - | N | Y | N | Y | Identifier of the model used for generation. Stored as a fixed version name that includes a date; an alias that points to the latest version is not stored. Recorded when confirmed; NULL is allowed when unconfirmed. | - |
+| 1253 | Prompt Version | `prompt_version` | `varchar(100)` | N | N | - | N | - | N | Y | N | Y | Version of the prompt template used by the AI service (an item of the WAS↔AI contract). Required when COMPLETED. A different prompt is not deployed under the same version name | `IQ_ITEM_v2` |
+| 1254 | Masked Raw Response | `masked_response` | `text` | N | N | - | N | - | N | N | Y | Y | The raw response returned by the AI service, kept per job in its masked state as is. The mapping table for unmasking is not stored, so it cannot be recreated later. Required when COMPLETED. Classified as sensitive because information not covered by the detection rules may remain. Which one is treated as the original in audits (this value or ai_result_item.content) is pending decision | - |
+| 1255 | Input Parameters | `input_parameters` | `jsonb` | N | N | - | Y | - | N | N | Y | Y | Screen inputs: purpose, scope, basis URS, number of items to generate, the sections of the document to generate or translate, or the process to evaluate | `{"purpose":"Access permission verification","scope":"Login","count":3}` |
+| 1256 | Generation Status | `generation_status` | `varchar(20)` | N | N | - | Y | `'PENDING'` | N | Y | N | Y | PENDING / PROCESSING / COMPLETED / FAILED / CANCELLED | `PENDING` |
+| 1257 | Requester ID | `requested_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | User who requested the generation. For automatic/batch requests, the user_id of the SYSTEM account is stored | `00000000-0000-0000-0000-000000000001` |
+| 1258 | Requested At | `requested_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | Y | N | Y | Time the request was received | `2026-09-02T00:00:00Z` |
+| 1259 | Execution Start Time | `started_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | AI processing start time | `2026-09-02T00:00:00Z` |
+| 1260 | Execution Completion Time | `completed_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | AI processing completion time | `2026-09-02T00:00:00Z` |
+| 1261 | Error Code | `error_code` | `varchar(50)` | N | N | - | N | - | N | Y | N | Y | Failure cause code | `LLM_TIMEOUT` |
+| 1262 | Error Message | `error_message` | `text` | N | N | - | N | - | N | N | N | Y | Detailed failure message | `Model response timeout` |
+| 1263 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Created At | `2026-09-02T00:00:00Z` |
+| 1264 | Created By ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Creating user. For automated/batch processing, the user_id of the SYSTEM account is stored | `00000000-0000-0000-0000-000000000001` |
+| 1265 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Updated At | `2026-09-02T00:00:00Z` |
+| 1266 | Updated By ID | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Updating user. For automated/batch processing, the user_id of the SYSTEM account is stored | `00000000-0000-0000-0000-000000000001` |
 
 #### Constraints
 
@@ -4771,17 +4773,17 @@ Body, sections, versions and document approval status are stored in deliverable_
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 1266 | AI Result ID | `ai_result_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | AI result identifier | `00000000-0000-0000-0000-000000000001` |
-| 1267 | AI Job ID | `ai_job_id` | `uuid` | N | Y | `ai_generation_job.ai_job_id` | Y | - | N | Y | N | Y | Parent AI job | `00000000-0000-0000-0000-000000000001` |
-| 1268 | Result Title | `result_title` | `varchar(300)` | N | N | - | N | - | N | N | N | Y | Result Title | `OQ test draft` |
-| 1269 | Selected | `is_selected` | `boolean` | N | N | - | Y | `FALSE` | N | Y | N | Y | Whether adopted by the user | `TRUE` |
-| 1270 | Applied | `is_applied` | `boolean` | N | N | - | Y | `FALSE` | N | Y | N | Y | Whether actually applied to the deliverable | `TRUE` |
-| 1271 | Selected By ID | `selected_by` | `uuid` | N | Y | `app_user.user_id` | N | - | N | Y | N | Y | User who adopted it | `00000000-0000-0000-0000-000000000001` |
-| 1272 | Selected At | `selected_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Adopted At | `2026-09-02T00:00:00Z` |
-| 1273 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Created At | `2026-09-02T00:00:00Z` |
-| 1274 | Created By ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Creating user. For automated/batch processing, the user_id of the SYSTEM account is stored | `00000000-0000-0000-0000-000000000001` |
-| 1275 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Updated At | `2026-09-02T00:00:00Z` |
-| 1276 | Updated By ID | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Updating user. For automated/batch processing, the user_id of the SYSTEM account is stored | `00000000-0000-0000-0000-000000000001` |
+| 1267 | AI Result ID | `ai_result_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | AI result identifier | `00000000-0000-0000-0000-000000000001` |
+| 1268 | AI Job ID | `ai_job_id` | `uuid` | N | Y | `ai_generation_job.ai_job_id` | Y | - | N | Y | N | Y | Parent AI job | `00000000-0000-0000-0000-000000000001` |
+| 1269 | Result Title | `result_title` | `varchar(300)` | N | N | - | N | - | N | N | N | Y | Result Title | `OQ test draft` |
+| 1270 | Selected | `is_selected` | `boolean` | N | N | - | Y | `FALSE` | N | Y | N | Y | Whether adopted by the user | `TRUE` |
+| 1271 | Applied | `is_applied` | `boolean` | N | N | - | Y | `FALSE` | N | Y | N | Y | Whether actually applied to the deliverable | `TRUE` |
+| 1272 | Selected By ID | `selected_by` | `uuid` | N | Y | `app_user.user_id` | N | - | N | Y | N | Y | User who adopted it | `00000000-0000-0000-0000-000000000001` |
+| 1273 | Selected At | `selected_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Adopted At | `2026-09-02T00:00:00Z` |
+| 1274 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Created At | `2026-09-02T00:00:00Z` |
+| 1275 | Created By ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Creating user. For automated/batch processing, the user_id of the SYSTEM account is stored | `00000000-0000-0000-0000-000000000001` |
+| 1276 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Updated At | `2026-09-02T00:00:00Z` |
+| 1277 | Updated By ID | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Updating user. For automated/batch processing, the user_id of the SYSTEM account is stored | `00000000-0000-0000-0000-000000000001` |
 
 #### Constraints
 
@@ -4815,22 +4817,22 @@ This is a bundle of AI results. Per-item selection and application are based on 
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 1277 | AI Result Item ID | `ai_result_item_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Result item identifier | `00000000-0000-0000-0000-000000000001` |
-| 1278 | AI Result ID | `ai_result_id` | `uuid` | N | Y | `ai_generation_result.ai_result_id` | Y | - | N | Y | N | Y | References the parent result | `00000000-0000-0000-0000-000000000001` |
-| 1279 | Item Order | `item_order` | `integer` | N | N | - | Y | `1` | N | Y | N | Y | Result display order | `1` |
-| 1280 | Item Type | `item_type` | `varchar(50)` | N | N | - | Y | - | N | Y | N | Y | REQUIREMENT, FRA_SCENARIO, IQ_TEST, OQ_TEST, PQ_TEST, DOCUMENT_SECTION, SECTION_TRANSLATION=section translation (title=translated title, content=translated body), QIA_ANSWER=QIA question answer (title=question number Q1~Q10, content=O or X) | `REQUIREMENT` |
-| 1281 | Title | `title` | `varchar(500)` | N | N | - | N | - | N | N | N | Y | Generated item title | `Electronic signature record` |
-| 1282 | Body Content | `content` | `text` | N | N | - | Y | - | N | N | N | Y | Draft content generated by AI per test/requirement/risk assessment/section. Stored as the unmasked value; it is the proposal the user first saw and the baseline for the edit history (the masked raw response is ai_generation_job.masked_response) | `Content` |
-| 1283 | Judgment Score | `judgment_score` | `numeric(5,2)` | N | N | - | N | - | N | N | N | Y | Judgment score (0~100, %) returned by the AI together with each proposed answer in an automatic evaluation. Required for QIA_ANSWER and NULL for other types | `87.00` |
-| 1284 | Target Entity Type | `target_entity_type` | `varchar(50)` | N | N | - | N | - | N | Y | N | Y | Type of the business table it was applied to: REQUIREMENT / FRA_ITEM / IQ_ITEM / OQ_ITEM / PQ_ITEM / DELIVERABLE_SECTION / VP_SECTION / QIA_PROCESS. VP_SECTION is a VP section (vp_section.vp_section_id), and QIA_PROCESS is the QIA process the answers were applied to (qia_process.qia_process_id) | `IQ_ITEM` |
-| 1285 | Target Entity ID | `target_entity_id` | `uuid` | N | N | - | N | - | N | Y | N | Y | PK of the revision actually created/modified by applying it. NULL before application | `00000000-0000-0000-0000-000000000001` |
-| 1286 | Adopted | `is_selected` | `boolean` | N | N | - | Y | `FALSE` | N | Y | N | Y | Whether adopted by the user | `TRUE` |
-| 1287 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Created At | `2026-09-02T00:00:00Z` |
-| 1288 | Created By ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Creating user. For automated/batch processing, the user_id of the SYSTEM account is stored | `00000000-0000-0000-0000-000000000001` |
-| 1289 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Updated At | `2026-09-02T00:00:00Z` |
-| 1290 | Updated By ID | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Updating user. For automated/batch processing, the user_id of the SYSTEM account is stored | `00000000-0000-0000-0000-000000000001` |
-| 1291 | Applied | `is_applied` | `boolean` | N | N | - | Y | `FALSE` | N | N | N | Y | Applied | `FALSE` |
-| 1292 | Applied At | `applied_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Applied At | `2026-09-01T00:00:00Z` |
+| 1278 | AI Result Item ID | `ai_result_item_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Result item identifier | `00000000-0000-0000-0000-000000000001` |
+| 1279 | AI Result ID | `ai_result_id` | `uuid` | N | Y | `ai_generation_result.ai_result_id` | Y | - | N | Y | N | Y | References the parent result | `00000000-0000-0000-0000-000000000001` |
+| 1280 | Item Order | `item_order` | `integer` | N | N | - | Y | `1` | N | Y | N | Y | Result display order | `1` |
+| 1281 | Item Type | `item_type` | `varchar(50)` | N | N | - | Y | - | N | Y | N | Y | REQUIREMENT, FRA_SCENARIO, IQ_TEST, OQ_TEST, PQ_TEST, DOCUMENT_SECTION, SECTION_TRANSLATION=section translation (title=translated title, content=translated body), QIA_ANSWER=QIA question answer (title=question number Q1~Q10, content=O or X) | `REQUIREMENT` |
+| 1282 | Title | `title` | `varchar(500)` | N | N | - | N | - | N | N | N | Y | Generated item title | `Electronic signature record` |
+| 1283 | Body Content | `content` | `text` | N | N | - | Y | - | N | N | N | Y | Draft content generated by AI per test/requirement/risk assessment/section. Stored as the unmasked value; it is the proposal the user first saw and the baseline for the edit history (the masked raw response is ai_generation_job.masked_response) | `Content` |
+| 1284 | Judgment Score | `judgment_score` | `numeric(5,2)` | N | N | - | N | - | N | N | N | Y | Judgment score (0~100, %) returned by the AI together with each proposed answer in an automatic evaluation. Required for QIA_ANSWER and NULL for other types | `87.00` |
+| 1285 | Target Entity Type | `target_entity_type` | `varchar(50)` | N | N | - | N | - | N | Y | N | Y | Type of the business table it was applied to: REQUIREMENT / FRA_ITEM / IQ_ITEM / OQ_ITEM / PQ_ITEM / DELIVERABLE_SECTION / VP_SECTION / QIA_PROCESS. VP_SECTION is a VP section (vp_section.vp_section_id), and QIA_PROCESS is the QIA process the answers were applied to (qia_process.qia_process_id) | `IQ_ITEM` |
+| 1286 | Target Entity ID | `target_entity_id` | `uuid` | N | N | - | N | - | N | Y | N | Y | PK of the revision actually created/modified by applying it. NULL before application | `00000000-0000-0000-0000-000000000001` |
+| 1287 | Adopted | `is_selected` | `boolean` | N | N | - | Y | `FALSE` | N | Y | N | Y | Whether adopted by the user | `TRUE` |
+| 1288 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Created At | `2026-09-02T00:00:00Z` |
+| 1289 | Created By ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Creating user. For automated/batch processing, the user_id of the SYSTEM account is stored | `00000000-0000-0000-0000-000000000001` |
+| 1290 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Updated At | `2026-09-02T00:00:00Z` |
+| 1291 | Updated By ID | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Updating user. For automated/batch processing, the user_id of the SYSTEM account is stored | `00000000-0000-0000-0000-000000000001` |
+| 1292 | Applied | `is_applied` | `boolean` | N | N | - | Y | `FALSE` | N | N | N | Y | Applied | `FALSE` |
+| 1293 | Applied At | `applied_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Applied At | `2026-09-01T00:00:00Z` |
 
 #### Constraints
 
@@ -4865,14 +4867,14 @@ This is a bundle of AI results. Per-item selection and application are based on 
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 1293 | Detection ID | `detection_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Detection result row identifier | `00000000-0000-0000-0000-000000000001` |
-| 1294 | AI Job ID | `ai_job_id` | `uuid` | N | Y | `ai_generation_job.ai_job_id` | Y | - | N | Y | N | Y | AI generation job that sent the checked data | `00000000-0000-0000-0000-000000000001` |
-| 1295 | Detection Type | `detection_type` | `varchar(50)` | N | N | - | Y | - | N | Y | N | Y | Values in use (a reference list, not restricted by a CHECK): EMAIL (email), PHONE (phone number), RRN (resident registration number), ORGANIZATION (organization name such as customer, plant, or lab), PERSON (person name). Added to the list when detection items increase | `EMAIL` |
-| 1296 | Detected Count | `detected_count` | `integer` | N | N | - | Y | - | N | N | N | Y | Number of detections of the type. A checked type is recorded even with 0 detections | `2` |
-| 1297 | Detection Rule Version | `detector_version` | `varchar(100)` | N | N | - | Y | - | N | N | N | Y | Version of the rules used for detection and masking. A different rule set is not deployed under the same version name | `MASK_RULE_v1` |
-| 1298 | Detected At | `detected_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | Y | N | Y | Time the detection was performed | `2026-10-16T01:00:00Z` |
-| 1299 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Created At | `2026-10-16T01:00:00Z` |
-| 1300 | Created By ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Creating user. For automated/batch processing, the user_id of the SYSTEM account is stored | `00000000-0000-0000-0000-000000000001` |
+| 1294 | Detection ID | `detection_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Detection result row identifier | `00000000-0000-0000-0000-000000000001` |
+| 1295 | AI Job ID | `ai_job_id` | `uuid` | N | Y | `ai_generation_job.ai_job_id` | Y | - | N | Y | N | Y | AI generation job that sent the checked data | `00000000-0000-0000-0000-000000000001` |
+| 1296 | Detection Type | `detection_type` | `varchar(50)` | N | N | - | Y | - | N | Y | N | Y | Values in use (a reference list, not restricted by a CHECK): EMAIL (email), PHONE (phone number), RRN (resident registration number), ORGANIZATION (organization name such as customer, plant, or lab), PERSON (person name). Added to the list when detection items increase | `EMAIL` |
+| 1297 | Detected Count | `detected_count` | `integer` | N | N | - | Y | - | N | N | N | Y | Number of detections of the type. A checked type is recorded even with 0 detections | `2` |
+| 1298 | Detection Rule Version | `detector_version` | `varchar(100)` | N | N | - | Y | - | N | N | N | Y | Version of the rules used for detection and masking. A different rule set is not deployed under the same version name | `MASK_RULE_v1` |
+| 1299 | Detected At | `detected_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | Y | N | Y | Time the detection was performed | `2026-10-16T01:00:00Z` |
+| 1300 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Created At | `2026-10-16T01:00:00Z` |
+| 1301 | Created By ID | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | Creating user. For automated/batch processing, the user_id of the SYSTEM account is stored | `00000000-0000-0000-0000-000000000001` |
 
 #### Constraints
 
@@ -4912,24 +4914,24 @@ Data that an AI generation job sends to the AI service (system and project infor
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 1301 | Regulatory Document ID | `regulatory_source_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of this row | `00000000-0000-0000-0000-000000000001` |
-| 1302 | Document Code | `source_code` | `varchar(100)` | N | N | - | Y | - | N | N | N | Y | Document Code | `REF-001` |
-| 1303 | Document Type | `source_type` | `varchar(30)` | N | N | - | Y | - | N | N | N | Y | REGULATION / GUIDELINE / INTERNAL_SOP | `GUIDELINE` |
-| 1304 | Document Title | `title` | `varchar(255)` | N | N | - | Y | - | N | N | N | Y | Document Title | `Reference document for review` |
-| 1305 | Edition/Revision | `edition` | `varchar(100)` | N | N | - | Y | - | N | N | N | Y | Edition/Revision | `Rev.1` |
-| 1306 | Issuing Body/Department | `issuing_body` | `varchar(200)` | N | N | - | N | - | N | N | N | Y | Issuing Body/Department | `Quality Assurance Team` |
-| 1307 | Publication Date | `published_date` | `date` | N | N | - | N | - | N | Y | N | Y | Date on which the issuing body published this edition. The basis for deciding the latest edition of the same document (rule_regulatory_source_4) | `2022-07-01` |
-| 1308 | Source URL | `source_url` | `text` | N | N | - | N | - | N | N | N | Y | Source URL | `https://example.com/reference` |
-| 1309 | Original Attachment ID | `file_id` | `uuid` | N | Y | `file_asset.file_id` | N | - | N | Y | N | Y | References file_asset.file_id | `00000000-0000-0000-0000-000000000001` |
-| 1310 | Effective From | `effective_from` | `date` | N | N | - | N | - | N | N | N | Y | Effective From | `2026-09-01` |
-| 1311 | Effective To | `effective_to` | `date` | N | N | - | N | - | N | N | N | Y | Effective To | `2026-09-01` |
-| 1312 | Review Status | `status` | `varchar(20)` | N | N | - | Y | `'DRAFT'` | N | N | N | Y | DRAFT / VERIFIED / RETIRED | `DRAFT` |
-| 1313 | Verified By ID | `verified_by` | `uuid` | N | Y | `app_user.user_id` | N | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
-| 1314 | Verified At | `verified_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Verified At | `2026-09-01T00:00:00Z` |
-| 1315 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Created At | `2026-09-01T00:00:00Z` |
-| 1316 | Created By | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
-| 1317 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Updated At | `2026-09-01T00:00:00Z` |
-| 1318 | Updated By | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 1302 | Regulatory Document ID | `regulatory_source_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of this row | `00000000-0000-0000-0000-000000000001` |
+| 1303 | Document Code | `source_code` | `varchar(100)` | N | N | - | Y | - | N | N | N | Y | Document Code | `REF-001` |
+| 1304 | Document Type | `source_type` | `varchar(30)` | N | N | - | Y | - | N | N | N | Y | REGULATION / GUIDELINE / INTERNAL_SOP | `GUIDELINE` |
+| 1305 | Document Title | `title` | `varchar(255)` | N | N | - | Y | - | N | N | N | Y | Document Title | `Reference document for review` |
+| 1306 | Edition/Revision | `edition` | `varchar(100)` | N | N | - | Y | - | N | N | N | Y | Edition/Revision | `Rev.1` |
+| 1307 | Issuing Body/Department | `issuing_body` | `varchar(200)` | N | N | - | N | - | N | N | N | Y | Issuing Body/Department | `Quality Assurance Team` |
+| 1308 | Publication Date | `published_date` | `date` | N | N | - | N | - | N | Y | N | Y | Date on which the issuing body published this edition. The basis for deciding the latest edition of the same document (rule_regulatory_source_4) | `2022-07-01` |
+| 1309 | Source URL | `source_url` | `text` | N | N | - | N | - | N | N | N | Y | Source URL | `https://example.com/reference` |
+| 1310 | Original Attachment ID | `file_id` | `uuid` | N | Y | `file_asset.file_id` | N | - | N | Y | N | Y | References file_asset.file_id | `00000000-0000-0000-0000-000000000001` |
+| 1311 | Effective From | `effective_from` | `date` | N | N | - | N | - | N | N | N | Y | Effective From | `2026-09-01` |
+| 1312 | Effective To | `effective_to` | `date` | N | N | - | N | - | N | N | N | Y | Effective To | `2026-09-01` |
+| 1313 | Review Status | `status` | `varchar(20)` | N | N | - | Y | `'DRAFT'` | N | N | N | Y | DRAFT / VERIFIED / RETIRED | `DRAFT` |
+| 1314 | Verified By ID | `verified_by` | `uuid` | N | Y | `app_user.user_id` | N | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 1315 | Verified At | `verified_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Verified At | `2026-09-01T00:00:00Z` |
+| 1316 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Created At | `2026-09-01T00:00:00Z` |
+| 1317 | Created By | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 1318 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Updated At | `2026-09-01T00:00:00Z` |
+| 1319 | Updated By | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
 
 #### Constraints
 
@@ -4969,19 +4971,19 @@ Regulatory bases are managed as reusable reference data. A manually entered basi
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 1319 | Clause ID | `regulatory_clause_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of this row | `00000000-0000-0000-0000-000000000001` |
-| 1320 | Regulatory Document ID | `regulatory_source_id` | `uuid` | N | Y | `regulatory_source.regulatory_source_id` | Y | - | N | Y | N | Y | References regulatory_source.regulatory_source_id | `00000000-0000-0000-0000-000000000001` |
-| 1321 | Clause Code | `clause_code` | `varchar(100)` | N | N | - | Y | - | N | N | N | Y | Clause Code | `4.1` |
-| 1322 | Clause Title | `title` | `varchar(255)` | N | N | - | N | - | N | N | N | Y | Clause Title | `Access management` |
-| 1323 | Clause Summary | `summary` | `text` | N | N | - | N | - | N | N | N | Y | A one- or two-line description of the clause content. Shown on screen so that users choosing or viewing the basis clause of a requirement can understand it without opening the original. Not used for AI document generation. Optional, but either the original text or the summary must exist (ck_regulatory_clause_text) | `Summary of the requirements applicable to the relevant work` |
-| 1324 | Clause Text | `clause_text` | `text` | N | N | - | N | - | N | N | N | Y | Full original text of the clause. Stored per clause (e.g. 11.10) and referenced by the AI when generating documents. For material whose original text cannot be provided for copyright reasons, it may be left empty with only a summary (ck_regulatory_clause_text) | `Persons who use closed systems to create, modify, maintain, or transmit electronic records shall employ procedures and controls ...` |
-| 1325 | Original Content Location | `source_locator` | `text` | N | N | - | N | - | N | N | N | Y | Original Content Location | `Chapter 4, Section 1` |
-| 1326 | Display Order | `sort_order` | `integer` | N | N | - | Y | - | N | N | N | Y | Display Order | `1` |
-| 1327 | In Use | `is_active` | `boolean` | N | N | - | Y | `TRUE` | N | N | N | Y | In Use | `TRUE` |
-| 1328 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Created At | `2026-09-01T00:00:00Z` |
-| 1329 | Created By | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
-| 1330 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Updated At | `2026-09-01T00:00:00Z` |
-| 1331 | Updated By | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 1320 | Clause ID | `regulatory_clause_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of this row | `00000000-0000-0000-0000-000000000001` |
+| 1321 | Regulatory Document ID | `regulatory_source_id` | `uuid` | N | Y | `regulatory_source.regulatory_source_id` | Y | - | N | Y | N | Y | References regulatory_source.regulatory_source_id | `00000000-0000-0000-0000-000000000001` |
+| 1322 | Clause Code | `clause_code` | `varchar(100)` | N | N | - | Y | - | N | N | N | Y | Clause Code | `4.1` |
+| 1323 | Clause Title | `title` | `varchar(255)` | N | N | - | N | - | N | N | N | Y | Clause Title | `Access management` |
+| 1324 | Clause Summary | `summary` | `text` | N | N | - | N | - | N | N | N | Y | A one- or two-line description of the clause content. Shown on screen so that users choosing or viewing the basis clause of a requirement can understand it without opening the original. Not used for AI document generation. Optional, but either the original text or the summary must exist (ck_regulatory_clause_text) | `Summary of the requirements applicable to the relevant work` |
+| 1325 | Clause Text | `clause_text` | `text` | N | N | - | N | - | N | N | N | Y | Full original text of the clause. Stored per clause (e.g. 11.10) and referenced by the AI when generating documents. For material whose original text cannot be provided for copyright reasons, it may be left empty with only a summary (ck_regulatory_clause_text) | `Persons who use closed systems to create, modify, maintain, or transmit electronic records shall employ procedures and controls ...` |
+| 1326 | Original Content Location | `source_locator` | `text` | N | N | - | N | - | N | N | N | Y | Original Content Location | `Chapter 4, Section 1` |
+| 1327 | Display Order | `sort_order` | `integer` | N | N | - | Y | - | N | N | N | Y | Display Order | `1` |
+| 1328 | In Use | `is_active` | `boolean` | N | N | - | Y | `TRUE` | N | N | N | Y | In Use | `TRUE` |
+| 1329 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Created At | `2026-09-01T00:00:00Z` |
+| 1330 | Created By | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 1331 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Updated At | `2026-09-01T00:00:00Z` |
+| 1332 | Updated By | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
 
 #### Constraints
 
@@ -5014,16 +5016,16 @@ Regulatory bases are managed as reusable reference data. A manually entered basi
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 1332 | Basis Link ID | `requirement_regulation_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of this row | `00000000-0000-0000-0000-000000000001` |
-| 1333 | Business Item ID | `requirement_id` | `uuid` | N | Y | `requirement.requirement_id` | Y | - | N | Y | N | Y | References requirement.requirement_id | `00000000-0000-0000-0000-000000000001` |
-| 1334 | Regulatory Clause ID | `regulatory_clause_id` | `uuid` | N | Y | `regulatory_clause.regulatory_clause_id` | Y | - | N | Y | N | Y | References regulatory_clause.regulatory_clause_id | `00000000-0000-0000-0000-000000000001` |
-| 1335 | Application Rationale | `application_note` | `text` | N | N | - | N | - | N | N | N | Y | Application Rationale | `Applied to access permission requirements` |
-| 1336 | Citation Text | `citation_snapshot` | `text` | N | N | - | Y | - | N | N | N | Y | Preserves the document title, edition and clause display as of the time of application | `Reference document for review Rev.1 / 4.1` |
-| 1337 | Display Order | `sort_order` | `integer` | N | N | - | Y | - | N | N | N | Y | Display Order | `1` |
-| 1338 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Created At | `2026-09-01T00:00:00Z` |
-| 1339 | Created By | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
-| 1340 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Updated At | `2026-09-01T00:00:00Z` |
-| 1341 | Updated By | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 1333 | Basis Link ID | `requirement_regulation_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of this row | `00000000-0000-0000-0000-000000000001` |
+| 1334 | Business Item ID | `requirement_id` | `uuid` | N | Y | `requirement.requirement_id` | Y | - | N | Y | N | Y | References requirement.requirement_id | `00000000-0000-0000-0000-000000000001` |
+| 1335 | Regulatory Clause ID | `regulatory_clause_id` | `uuid` | N | Y | `regulatory_clause.regulatory_clause_id` | Y | - | N | Y | N | Y | References regulatory_clause.regulatory_clause_id | `00000000-0000-0000-0000-000000000001` |
+| 1336 | Application Rationale | `application_note` | `text` | N | N | - | N | - | N | N | N | Y | Application Rationale | `Applied to access permission requirements` |
+| 1337 | Citation Text | `citation_snapshot` | `text` | N | N | - | Y | - | N | N | N | Y | Preserves the document title, edition and clause display as of the time of application | `Reference document for review Rev.1 / 4.1` |
+| 1338 | Display Order | `sort_order` | `integer` | N | N | - | Y | - | N | N | N | Y | Display Order | `1` |
+| 1339 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Created At | `2026-09-01T00:00:00Z` |
+| 1340 | Created By | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 1341 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Updated At | `2026-09-01T00:00:00Z` |
+| 1342 | Updated By | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
 
 #### Constraints
 
@@ -5055,16 +5057,16 @@ Regulatory bases are managed as reusable reference data. A manually entered basi
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 1342 | Basis Link ID | `library_item_regulation_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of this row | `00000000-0000-0000-0000-000000000001` |
-| 1343 | Library Item ID | `library_id` | `uuid` | N | Y | `library_item.library_id` | Y | - | N | Y | N | Y | References library_item.library_id | `00000000-0000-0000-0000-000000000001` |
-| 1344 | Regulatory Clause ID | `regulatory_clause_id` | `uuid` | N | Y | `regulatory_clause.regulatory_clause_id` | Y | - | N | Y | N | Y | References regulatory_clause.regulatory_clause_id | `00000000-0000-0000-0000-000000000001` |
-| 1345 | Application Rationale | `application_note` | `text` | N | N | - | N | - | N | N | N | Y | Application Rationale | `Applied to access permission requirements` |
-| 1346 | Citation Text | `citation_snapshot` | `text` | N | N | - | Y | - | N | N | N | Y | Preserves the document title, edition and clause display as of the time of application | `Reference document for review Rev.1 / 4.1` |
-| 1347 | Display Order | `sort_order` | `integer` | N | N | - | Y | - | N | N | N | Y | Display Order | `1` |
-| 1348 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Created At | `2026-09-01T00:00:00Z` |
-| 1349 | Created By | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
-| 1350 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Updated At | `2026-09-01T00:00:00Z` |
-| 1351 | Updated By | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 1343 | Basis Link ID | `library_item_regulation_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of this row | `00000000-0000-0000-0000-000000000001` |
+| 1344 | Library Item ID | `library_id` | `uuid` | N | Y | `library_item.library_id` | Y | - | N | Y | N | Y | References library_item.library_id | `00000000-0000-0000-0000-000000000001` |
+| 1345 | Regulatory Clause ID | `regulatory_clause_id` | `uuid` | N | Y | `regulatory_clause.regulatory_clause_id` | Y | - | N | Y | N | Y | References regulatory_clause.regulatory_clause_id | `00000000-0000-0000-0000-000000000001` |
+| 1346 | Application Rationale | `application_note` | `text` | N | N | - | N | - | N | N | N | Y | Application Rationale | `Applied to access permission requirements` |
+| 1347 | Citation Text | `citation_snapshot` | `text` | N | N | - | Y | - | N | N | N | Y | Preserves the document title, edition and clause display as of the time of application | `Reference document for review Rev.1 / 4.1` |
+| 1348 | Display Order | `sort_order` | `integer` | N | N | - | Y | - | N | N | N | Y | Display Order | `1` |
+| 1349 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Created At | `2026-09-01T00:00:00Z` |
+| 1350 | Created By | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 1351 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Updated At | `2026-09-01T00:00:00Z` |
+| 1352 | Updated By | `updated_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | Y | N | Y | References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
 
 #### Constraints
 
@@ -5098,20 +5100,20 @@ Regulatory bases are managed as reusable reference data. A manually entered basi
 
 | No | Logical Name | Physical Name | Type | PK | FK | Reference | NN | Default | UQ | IDX | Sensitive | Audit | Description / Business Rule | Example |
 |---:|---|---|---|:---:|:---:|---|:---:|---|:---:|:---:|:---:|:---:|---|---|
-| 1352 | Maintenance ID | `maintenance_window_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of this row | `00000000-0000-0000-0000-000000000001` |
-| 1353 | Status | `status` | `varchar(20)` | N | N | - | Y | - | N | N | N | Y | SCHEDULED=notice, ACTIVE=in maintenance, ENDED=ended, CANCELLED=cancelled. Only one maintenance window can be in progress (SCHEDULED/ACTIVE) per DB (uq_maintenance_window_open) | `SCHEDULED` |
-| 1354 | Maintenance Type | `maintenance_type` | `varchar(20)` | N | N | - | Y | - | N | N | N | Y | DEPLOYMENT=deployment, INFRASTRUCTURE=infrastructure work, EMERGENCY=emergency | `DEPLOYMENT` |
-| 1355 | Planned Start At | `planned_start_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Announced planned start time of the maintenance | `2026-09-01T13:00:00Z` |
-| 1356 | Expected End At | `expected_end_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Expected end time of the maintenance. When entered together with the planned start time, it must be later than the planned start time (ck_maintenance_window_period) | `2026-09-01T15:00:00Z` |
-| 1357 | Started At | `started_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Time the maintenance started. Required for ACTIVE/ENDED and NULL for SCHEDULED/CANCELLED (ck_maintenance_window_progress) | `2026-09-01T13:00:00Z` |
-| 1358 | Ended At | `ended_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Time the maintenance ended or the notice was cancelled. Required for ENDED/CANCELLED and NULL for SCHEDULED/ACTIVE (ck_maintenance_window_progress) | `2026-09-01T14:30:00Z` |
-| 1359 | Maintenance Reason | `reason` | `varchar(500)` | N | N | - | Y | - | N | N | N | Y | Reason for the maintenance | `Regular deployment` |
-| 1360 | Change Reference | `change_reference` | `varchar(100)` | N | N | - | N | - | N | N | N | Y | Change number linked to the maintenance. Required for ACTIVE/ENDED (ck_maintenance_window_change_reference) | `CHG-2026-001` |
-| 1361 | Created By | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | N | N | Y | User who registered the maintenance. References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
-| 1362 | Started By | `started_by` | `uuid` | N | Y | `app_user.user_id` | N | - | N | N | N | Y | User who started the maintenance. Required for ACTIVE (ck_maintenance_window_progress). References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
-| 1363 | Ended By | `ended_by` | `uuid` | N | Y | `app_user.user_id` | N | - | N | N | N | Y | User who ended the maintenance or cancelled the notice. Required for ENDED/CANCELLED (ck_maintenance_window_progress). References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
-| 1364 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | Y | N | Y | Created At | `2026-09-01T00:00:00Z` |
-| 1365 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Updated At | `2026-09-01T00:00:00Z` |
+| 1353 | Maintenance ID | `maintenance_window_id` | `uuid` | Y | N | - | Y | `gen_random_uuid()` | Y | Y | N | Y | Unique identifier of this row | `00000000-0000-0000-0000-000000000001` |
+| 1354 | Status | `status` | `varchar(20)` | N | N | - | Y | - | N | N | N | Y | SCHEDULED=notice, ACTIVE=in maintenance, ENDED=ended, CANCELLED=cancelled. Only one maintenance window can be in progress (SCHEDULED/ACTIVE) per DB (uq_maintenance_window_open) | `SCHEDULED` |
+| 1355 | Maintenance Type | `maintenance_type` | `varchar(20)` | N | N | - | Y | - | N | N | N | Y | DEPLOYMENT=deployment, INFRASTRUCTURE=infrastructure work, EMERGENCY=emergency | `DEPLOYMENT` |
+| 1356 | Planned Start At | `planned_start_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Announced planned start time of the maintenance | `2026-09-01T13:00:00Z` |
+| 1357 | Expected End At | `expected_end_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Expected end time of the maintenance. When entered together with the planned start time, it must be later than the planned start time (ck_maintenance_window_period) | `2026-09-01T15:00:00Z` |
+| 1358 | Started At | `started_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Time the maintenance started. Required for ACTIVE/ENDED and NULL for SCHEDULED/CANCELLED (ck_maintenance_window_progress) | `2026-09-01T13:00:00Z` |
+| 1359 | Ended At | `ended_at` | `timestamptz` | N | N | - | N | - | N | N | N | Y | Time the maintenance ended or the notice was cancelled. Required for ENDED/CANCELLED and NULL for SCHEDULED/ACTIVE (ck_maintenance_window_progress) | `2026-09-01T14:30:00Z` |
+| 1360 | Maintenance Reason | `reason` | `varchar(500)` | N | N | - | Y | - | N | N | N | Y | Reason for the maintenance | `Regular deployment` |
+| 1361 | Change Reference | `change_reference` | `varchar(100)` | N | N | - | N | - | N | N | N | Y | Change number linked to the maintenance. Required for ACTIVE/ENDED (ck_maintenance_window_change_reference) | `CHG-2026-001` |
+| 1362 | Created By | `created_by` | `uuid` | N | Y | `app_user.user_id` | Y | - | N | N | N | Y | User who registered the maintenance. References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 1363 | Started By | `started_by` | `uuid` | N | Y | `app_user.user_id` | N | - | N | N | N | Y | User who started the maintenance. Required for ACTIVE (ck_maintenance_window_progress). References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 1364 | Ended By | `ended_by` | `uuid` | N | Y | `app_user.user_id` | N | - | N | N | N | Y | User who ended the maintenance or cancelled the notice. Required for ENDED/CANCELLED (ck_maintenance_window_progress). References app_user.user_id | `00000000-0000-0000-0000-000000000001` |
+| 1365 | Created At | `created_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | Y | N | Y | Created At | `2026-09-01T00:00:00Z` |
+| 1366 | Updated At | `updated_at` | `timestamptz` | N | N | - | Y | `CURRENT_TIMESTAMP` | N | N | N | Y | Updated At | `2026-09-01T00:00:00Z` |
 
 #### Constraints
 
