@@ -515,19 +515,19 @@ validation_project
             ├─ project_activity (activity)
             └─ deliverable_revision (supporting document)
 
-Planning/assessment/test results → VSR aggregation/approval → project closure decision
+Planning/assessment/test results → VSR aggregation (auto-completed without approval) → project closure decision
 ```
 
 ### Overview
 
-The project's planning, assessment and test results are gathered to compose the validation summary report (VSR). `vsr_assessment` manages the overall conclusion and confirmation status, and `vsr_item` the results of each activity and their basis. An approved report preserves the results and approval information at the time of aggregation.
+The project's planning, assessment and test results are gathered to compose the validation summary report (VSR). The VSR is completed automatically, without a separate approval, when all deliverables of the other activities selected in the project are given final approval. `vsr_assessment` and `vsr_item` preserve the overall conclusion and confirmation status, and the per-activity results and their basis, created before VSR approval was abolished; no new rows are created.
 
 ### Table Roles
 
 | Table | Role |
 |---|---|
-| `vsr_assessment` | Summary report revisions, conclusion and final confirmation status |
-| `vsr_item` | Result summary for each activity and its basis at the time of aggregation |
+| `vsr_assessment` | Summary report revisions, conclusion and final confirmation status (existing records from before approval was abolished) |
+| `vsr_item` | Result summary for each activity and its basis at the time of aggregation (existing records from before approval was abolished) |
 | `validation_project` | Basic information of validation projects and their progress and closure status |
 | `project_activity` | Activities selected for a project and their progress status |
 | `deliverable_revision` | Content, basis and approval status of each document revision |
@@ -544,8 +544,8 @@ The project's planning, assessment and test results are gathered to compose the 
 ### Key Points
 
 - The activities selected for the project are aggregated, and the RTM and the VSR itself are excluded from the per-activity detail list. The planning, assessment and test tables in this ERD are representative examples that show the basis of the aggregation.
-- Business confirmation of the VSR and approval of its output document are managed separately. Even after business confirmation is completed, the output document may not have been generated yet.
-- If the source results change after approval, they are aggregated and confirmed again in a new VSR revision. The results and basis of past reports remain unchanged.
+- The VSR is operated without approval or an approved document. The VSR PDF is generated from the activity summary at the time of the request, and the PDF generation record is not linked to a target document.
+- VSR records confirmed or approved before approval was abolished, together with their results and basis, are preserved unchanged.
 
 [↑ Back to contents](#top)
 
